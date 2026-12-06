@@ -21,6 +21,7 @@ and the plugin provider catalog; regenerate it with `python scripts/gen_provider
 | You.com | ✅ | ✅ | `YOU_API_KEY` | — | yes (priority 5) | Limited/API key required | https://api.you.com |
 | SearXNG | ✅ | — | `SEARXNG_INSTANCE_URL` | — | yes (priority 11) | Free if self-hosted | https://docs.searxng.org/admin/installation.html |
 | Keenable | ✅ | ✅ | `KEENABLE_API_KEY` | yes (`KEENABLE_ALLOW_PUBLIC` opt-in) | yes (priority 12) | Keyless public tier; optional key for higher limits | https://keenable.ai |
+| Autom | ✅ | — | `AUTOM_API_KEY` | — | explicit-only (`auto_allow=false`) | 1,000 free requests, no credit card; 1 credit per search | https://app.autom.dev |
 | DonSeTch (local MCP) | ✅ | ✅ | `DONSETCH_BIN` | — | explicit-only (`auto_allow=false`) | Free local binary; no API key | https://github.com/dondai44423/donsetch |
 | Octen via Monid | ✅ | — | `MONID_API_KEY` | — | explicit-only (`auto_allow=false`) | No free-tier claim; Monid API key and wallet balance required | https://app.monid.ai/access/api-keys |
 | TinyFish Search | ✅ | — | `TINYFISH_API_KEY` | — | explicit-only (`auto_allow=false`) | Search does not consume credits; API access required (30 rpm Free/PAYG) | https://agent.tinyfish.ai/api-keys |
@@ -110,6 +111,10 @@ Self-hosted/privacy-preserving metasearch instance URL.
 ### Keenable
 
 Independent web index for search and extraction; works keyless, optional key raises rate limits.
+
+### Autom
+
+Explicit-only Autom SERP API: live organic results from Google (default), Bing, Brave, DuckDuckGo or Yahoo (autom.engine), and Google News for news searches. Freshness applies to Google web search only.
 
 ### DonSeTch (local MCP)
 

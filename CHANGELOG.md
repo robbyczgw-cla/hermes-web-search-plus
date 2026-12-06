@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Autom (`provider="autom"`, `AUTOM_API_KEY`), an explicit-only source-search provider in `providers.d/autom.py`. It returns organic links and snippets from Google by default, or from Bing, Brave, DuckDuckGo or Yahoo with `autom.engine`, and uses Google News for `search_type="news"`. Freshness maps to Google's time filter on Google web search only; for other engines and news the result metadata says it was not applied. Country, language and domain filters are sent as Autom parameters and `site:` operators, and result hosts are checked against the domain filters. The key stays on `https://api.autom.dev` (redirects refused), responses are capped at 2 MiB, and errors carry stable codes without Autom's message text.
+
 ## [v5.1.10] — 2026-11-25
 
 ### Fixed

@@ -105,6 +105,16 @@ hermes web-search-plus status
 
 It selects the derived `self_hosted` profile: automatic search uses only your SearXNG instance and keyless Keenable, while automatic extraction runs through Keenable's public fetch tier (SearXNG does not extract; the public tier is rate-limited and has no SLA). Configure SearXNG with `searxng.base_url` (the older `instance_url` still works); an instance on localhost or your LAN also needs `hermes config set SEARXNG_ALLOW_PRIVATE 1`; the preset enables Keenable's existing public tier without writing a key. See the [Self-hosted profile guide](docs/USER_GUIDE.md#self-hosted-automatic-routing-profile) for prerequisites and explicit-provider behavior.
 
+### Optional Autom SERP search
+
+Set `AUTOM_API_KEY` from [Autom](https://autom.dev) (the free plan gives 1,000 requests, no credit card) to search through its SERP API explicitly:
+
+```python
+web_search_plus(query="rust async runtime comparison", provider="autom", freshness="month")
+```
+
+The adapter returns organic links and snippets from Google by default; set `autom.engine` in `config.json` to `bing`, `brave`, `duckduckgo` or `yahoo` to use another engine. `search_type="news"` uses Google News. Freshness is applied on Google web search only; with another engine or for news the result metadata reports it as not applied. Country and language are sent when given (Bing takes the country only), and domain filters become `site:` operators that are also enforced on the returned links. A search for more results than one page holds reads up to three Google pages, one credit each. Autom stays outside automatic routing and fallback unless you enable `auto_allow`.
+
 ### Optional Octen source search via Monid
 
 Set `MONID_API_KEY` from [Monid](https://app.monid.ai/access/api-keys) to use [Octen](https://octen.ai) as an explicit source-search provider:
