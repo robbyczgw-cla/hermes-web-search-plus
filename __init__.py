@@ -2653,40 +2653,27 @@ def register(ctx: Any) -> None:
 
     schema = {
         "name": "web_search_plus",
-        "description": (
-            "Web search through your configured providers. "
-            "Supports domain filters, freshness and research mode. "
-            "Automatic routing by query type: "
-            "Exa first for docs and academic queries, Brave first for all others "
-            "(general, news, local, community, security, shopping); "
-            "if a provider fails, is slow or returns nothing, the next configured one is tried. "
-            "SerpBase, Querit, Octen, TinyFish and DonSeTch run only when allowed for automatic search "
-            "or forced with the provider param. "
-            "All providers are constrained to source-result/source-text modes. "
-            "Override with provider param if needed."
-        ),
+        "description": "Search with routing and fallback. Exa first for docs and academic queries; Brave first for general, news, local, community, security, shopping; fallback on failure.",
         "parameters": {
             "type": "object",
+            "additionalProperties": False,
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "The search query",
                 },
                 "provider": {
                     "type": "string",
                     "enum": ["auto", *SEARCH_PROVIDER_IDS],
-                    "description": "Search provider. Use 'auto' for routing by query type (default).",
+                    "description": "Provider; auto routes by query type.",
                     "default": "auto",
                 },
                 "depth": {
                     "type": "string",
                     "enum": ["normal"],
-                    "description": "Exa source-result depth; fixed to normal by the source-only charter.",
                     "default": "normal",
                 },
                 "count": {
                     "type": "integer",
-                    "description": "Number of results to return (default: 5)",
                     "default": 5,
                     "minimum": 1,
                     "maximum": 20,
@@ -2694,72 +2681,58 @@ def register(ctx: Any) -> None:
                 "time_range": {
                     "type": "string",
                     "enum": ["day", "week", "month", "year"],
-                    "description": "Filter results by recency. Optional.",
                 },
                 "freshness": {
                     "type": "string",
                     "enum": ["day", "week", "month", "year"],
-                    "description": (
-                        "Unified recency filter (case-insensitive). Applied natively by serper, brave, "
-                        "querit, firecrawl, keenable, you, searxng, tavily, and exa; "
-                        "providers without recency support (linkup, parallel, serpbase) still "
-                        "run the search and report freshness.applied=false in result metadata. Optional."
-                    ),
+                    "description": "Recency filter; unsupported providers report it.",
                 },
                 "search_type": {
                     "type": "string",
                     "enum": ["search", "news"],
-                    "description": (
-                        "Result vertical: 'search' (default) or 'news'. Served natively by Serper "
-                        "(google.serper.dev/news) and TinyFish; other providers run the normal search and report "
-                        "search_type.applied=false in result metadata. Optional."
-                    ),
+                    "description": "News: Serper (google.serper.dev/news) and TinyFish; others report unsupported.",
                     "default": "search",
                 },
                 "include_domains": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Whitelist specific domains (e.g. ['arxiv.org', 'github.com']). Optional.",
                 },
                 "exclude_domains": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Blacklist specific domains (e.g. ['reddit.com']). Optional.",
                 },
                 "mode": {
                     "type": "string",
                     "enum": ["normal", "research"],
-                    "description": "normal = fast routed search; research = multi-provider search plus top-source extraction.",
+                    "description": "Multi-provider research and extraction.",
                     "default": "normal",
                 },
                 "quality_report": {
                     "type": "boolean",
-                    "description": "Attach routing/result quality diagnostics such as selected provider, skips, dedup count, domain diversity, and extraction recommendation.",
                     "default": False,
                 },
                 "research_time_budget": {
                     "type": "number",
-                    "description": "Best-effort wall-clock budget in seconds for research mode. Checked between provider calls and before extraction.",
                     "default": 55.0,
                     "minimum": 1,
                     "maximum": 75,
                 },
                 "country": {
                     "type": "string",
-                    "description": "ISO 3166-1 alpha-2 country override for providers with region parameters (e.g. 'at', 'fr'). Beats configured locale defaults and query location hints. Optional.",
+                    "description": "ISO 3166-1 alpha-2 country override.",
                 },
                 "language": {
                     "type": "string",
-                    "description": "ISO 639-1 language override for providers with language parameters (e.g. 'de'). Beats configured locale defaults and 'auto' query language inference. Optional.",
+                    "description": "ISO 639-1 language override.",
                 },
                 "no_cache": {
                     "type": "boolean",
-                    "description": "Bypass the search cache and fetch live results. Use for recency queries when a cached hit would be stale.",
+                    "description": "Bypass search cache.",
                     "default": False,
                 },
                 "cache_ttl": {
                     "type": "integer",
-                    "description": "Search-cache TTL in seconds. Recency queries and freshness filters cap this automatically (hour/live 60s, day/latest 300s, week 1800s, otherwise 3600s).",
+                    "description": "Cache TTL in seconds; recency may cap it.",
                     "minimum": 1,
                     "maximum": 86400,
                 },
@@ -2895,6 +2868,7 @@ def register(ctx: Any) -> None:
         ),
         "parameters": {
             "type": "object",
+            "additionalProperties": False,
             "properties": {
                 "urls": {"type": "array", "items": {"type": "string"}, "description": "URLs to extract"},
                 "provider": {"type": "string", "enum": ["auto", *EXTRACT_PROVIDER_IDS], "default": "auto"},

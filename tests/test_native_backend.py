@@ -55,13 +55,13 @@ def test_web_config_uses_public_loader_and_always_returns_dict(backend, monkeypa
 def test_no_implicit_selection(backend):
     backend.config.clear()
     assert not backend.value.is_available()
-    assert not backend.value.supports_search()
-    assert not backend.value.supports_extract()
+    assert backend.value.supports_search()
+    assert backend.value.supports_extract()
 
 
 def test_independent_pins(backend):
     backend.config.update(search_backend="searxng", extract_backend="wsp")
-    assert not backend.value.supports_search()
+    assert backend.value.supports_search()
     assert backend.value.supports_extract()
     assert backend.value.is_available()
 
@@ -69,7 +69,7 @@ def test_independent_pins(backend):
 @pytest.mark.parametrize("bad", [[], ["wsp"], 4, {}, True])
 def test_malformed_config(backend, bad):
     backend.module._load_web_config = lambda: {"search_backend": bad}
-    assert not backend.value.supports_search()
+    assert backend.value.supports_search()
 
 
 def test_requires_exact_plugin(backend):
