@@ -1191,7 +1191,11 @@ def _extract_adapter() -> CapabilityAdapter:
 
 
 def _guard_extract_secrets(urls, config):
-    keys = [get_api_key(provider, config) for provider in PROVIDER_SPECS if provider != "searxng"]
+    keys = [
+        get_api_key(provider, config)
+        for provider in PROVIDER_SPECS
+        if provider not in ("searxng", "donsetch")
+    ]
     if any(isinstance(url, str) and url_carries_secret(url, keys) for url in urls):
         raise ExtractUrlSecurityError("Extraction URL blocked: URL contains a secret")
 

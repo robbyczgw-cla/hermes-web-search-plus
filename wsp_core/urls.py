@@ -357,13 +357,15 @@ def domain_filters(include: Any, exclude: Any) -> Tuple[List[str], List[str]]:
         )
     return allowed, exclude_hosts
 
-# Strict families take precedence over the generic sk- path-slug exception.
+# Strict families take precedence over the generic sk-/fc- path-slug exception.
 _SECRET_PREFIX = re.compile(
-    r"(?:sk-ant-|gh[pousr]_|github_pat_|xox[baprs]-|BSA|tvly-|fc-|pplx-|gsk_|hf_|sk_live_|rk_live_)[A-Za-z0-9_-]{10,}"
+    r"(?<![A-Za-z0-9])(?:"
+    r"(?:sk-ant-|gh[pousr]_|github_pat_|xox[baprs]-|BSA|tvly-|pplx-|gsk_|hf_|sk_live_|rk_live_)[A-Za-z0-9_-]{10,}"
     r"|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}"
     r"|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
+    r")"
 )
-_GENERIC_SK = re.compile(r"sk-[A-Za-z0-9_-](?:\.?[A-Za-z0-9_-]){9,}")
+_GENERIC_SK = re.compile(r"(?<![A-Za-z0-9])(?:sk|fc)-[A-Za-z0-9_-](?:\.?[A-Za-z0-9_-]){9,}")
 _URL_HEAD = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://([^/?#]*)[^?#]*")
 
 
