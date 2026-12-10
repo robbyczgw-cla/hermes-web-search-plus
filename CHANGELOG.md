@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## [v5.2.0] — 2026-12-10
+
+### Added
+
+- Hermes v1.0.0 native backend capabilities: `WSPWebBackend` declares static `supports_search` and `supports_extract` class attributes so `wsp` is selectable in the Hermes 1.0 Desktop and Webapp Tools UI.
+- Unified `hermes web-search-plus doctor` CLI command (`--json`, `--live` for local integrity checks without vendor network probes) backed by shared provider readiness, read-only SQLite circuit state, and local cache health.
+- Portable Secret-in-URL exfiltration guard on extraction: blocks URLs containing API keys, tokens, or active held secrets before reaching extraction providers while preserving public slugs such as `/sk-hynix-...`, `/rfc-9110-...`, and `/fc-bayern-...`.
+- Optional `progress_cb` hook in `wsp_core/research.py` and `wsp_core/search.py` (default `None`) for shared engine parity with `web-search-plus-mcp`.
+
+### Changed
+
+- Strict tool argument validation (`additionalProperties: false`) on `web_search_plus` and `web_extract_plus`, plus a 50% leaner `web_search_plus` schema (3,938 → 1,966 chars).
+- Plugin manifest capabilities (`provides_tools`, `provides_hooks`, `requires_env`) remain identical to `5.1.10`.
+
+### Fixed
+
+- Multi-profile onboarding hint isolation: `_get_hermes_home()` uses Hermes' profile-aware `get_hermes_home()` helper so onboarding hint state does not leak across profiles.
+- Unified fallback and `auto_routed` contract: an empty candidate pool returns `provider=None` with setup guidance instead of fabricating an unconfigured `serper` fallback, and `auto_routed` is consistent across normal search and research mode.
+
 ## [v5.1.10] — 2026-11-25
 
 ### Fixed
