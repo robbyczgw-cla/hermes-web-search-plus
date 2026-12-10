@@ -96,7 +96,11 @@ from .search_locale import (
     resolve_locale,
 )
 from .credentials import is_secret_scope_error
-from .research import run_research_mode
+from .research import (
+    ProgressCallback as ResearchProgressCallback,
+    research_progress,
+    run_research_mode,
+)
 from .attempt_engine_v3 import AttemptEngine, provider_attempt_context, request_deadline
 from .cache_v3 import ResponseCacheV3
 from .compat_v3 import legacy_request_to_v3, v3_response_to_legacy_search
@@ -2244,10 +2248,16 @@ def run_search_request_v3(
     request: RequestV3,
     *,
     config: Optional[Dict[str, Any]] = None,
+    progress_cb: Optional[ResearchProgressCallback] = None,
 ) -> ResponseV3:
-    """Execute a native search RequestV3 through the canonical orchestrator."""
+    """Execute a native search RequestV3 through the canonical orchestrator.
+
+    ``progress_cb(progress, total, message)`` receives research-mode
+    milestones; other requests never call it, and its errors are ignored.
+    """
     runtime_config = apply_profile_effects(config) if config is not None else load_config()
-    return execute_v3_request(request, _search_adapter(), runtime_config).response
+    with research_progress(progress_cb):
+        return execute_v3_request(request, _search_adapter(), runtime_config).response
 
 
 def run_search_request(
@@ -2271,6 +2281,7 @@ def run_search_request(
     max_wall_time_ms: Optional[int] = None,
     config: Optional[Dict[str, Any]] = None,
     trace: Optional[Dict[str, Any]] = None,
+    progress_cb: Optional[ResearchProgressCallback] = None,
 ) -> Dict[str, Any]:
     """Run a search in-process and return the result dict the CLI would emit.
 
@@ -2335,7 +2346,8 @@ def run_search_request(
             "max_wall_time_ms": max_wall_time_ms,
         },
     )
-    execution = execute_v3_request(request, _search_adapter(), config)
+    with research_progress(progress_cb):
+        execution = execute_v3_request(request, _search_adapter(), config)
     legacy = v3_response_to_legacy_search(execution)
     if trace is not None:
         _fill_search_trace(trace, execution, legacy)

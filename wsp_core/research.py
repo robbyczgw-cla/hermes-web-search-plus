@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextvars
 import queue
 import threading
 import time
 from concurrent.futures import TimeoutError as FuturesTimeoutError
-from typing import Any, Dict, List, Optional, Tuple
+from contextlib import contextmanager
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from .daemon_tasks import DaemonTask
@@ -31,6 +33,49 @@ AGREEMENT_BONUS = 0.25
 # in a blind usefulness judgment on the evaluation set.
 SOURCE_PASSAGES = 2
 SOURCE_PASSAGE_CHARS = 300
+
+# ``progress_cb(progress, total, message)``: optional research milestones for
+# a host such as the MCP server. Hosts that run the entry point bind it with
+# ``research_progress``; ``DaemonTask`` copies the context, so the callback
+# reaches ``run_research_mode`` on its worker thread.
+ProgressCallback = Callable[[float, Optional[float], str], None]
+_RESEARCH_PROGRESS: contextvars.ContextVar[Optional[ProgressCallback]] = contextvars.ContextVar(
+    "wsp_research_progress", default=None
+)
+
+
+@contextmanager
+def research_progress(progress_cb: Optional[ProgressCallback]) -> Iterator[None]:
+    """Bind ``progress_cb`` for research runs started in this context."""
+    token = _RESEARCH_PROGRESS.set(progress_cb)
+    try:
+        yield
+    finally:
+        _RESEARCH_PROGRESS.reset(token)
+
+
+def _progress_emitter(progress_cb: Optional[ProgressCallback]) -> Callable[[float, Optional[float], str], None]:
+    """Wrap a host callback so progress never affects research itself.
+
+    Only strictly increasing values are forwarded (the MCP progress rule), and
+    any exception from the host callback is swallowed: progress is advisory.
+    """
+    if progress_cb is None:
+        return lambda _progress, _total, _message: None
+    lock = threading.Lock()
+    last: List[float] = []
+
+    def emit(progress: float, total: Optional[float], message: str) -> None:
+        with lock:
+            if last and progress <= last[0]:
+                return
+            last[:] = [progress]
+        try:
+            progress_cb(progress, total, message)
+        except Exception:
+            pass
+
+    return emit
 
 
 def source_passages(text: str, query: str) -> List[Dict[str, Any]]:
@@ -195,6 +240,7 @@ def run_research_mode(
     quorum_min_contributing_providers: int = 2,
     quorum_result_target_cap: int = _DEFAULT_QUORUM_RESULT_TARGET_CAP,
     quorum_min_unique_domains: int = _DEFAULT_QUORUM_MIN_DOMAINS,
+    progress_cb: Optional[ProgressCallback] = None,
 ) -> Dict[str, Any]:
     """Run broad search, deduplicate, then extract top sources for grounding.
 
@@ -219,10 +265,24 @@ def run_research_mode(
     The completion-order/quorum design adapts ideas from the independent
     MIT-licensed Hound/Master-Fetch project by Bishesh Bhandari (dondai1234),
     reworked here around WSP's own provider, budget, and receipt contracts.
+
+    ``progress_cb`` (or one bound with ``research_progress``) receives
+    milestones: provider searches started and finished, search complete,
+    source extraction started and finished, finalizing. Its failures are
+    ignored.
     """
     provider_errors: List[Dict[str, Any]] = []
     now = now_fn or time.monotonic
     start = now()
+    emit_progress = _progress_emitter(
+        progress_cb if progress_cb is not None else _RESEARCH_PROGRESS.get()
+    )
+    provider_total = len(research_providers)
+    # Steps: one per provider, then search complete, extraction start,
+    # extraction end and finalizing.
+    progress_total = float(provider_total + 4)
+    providers_finished = 0
+    emit_progress(0.0, progress_total, f"Searching {provider_total} providers")
 
     def remaining_budget() -> Optional[float]:
         if time_budget_seconds is None:
@@ -281,6 +341,7 @@ def run_research_mode(
 
     def harvest(index: int) -> None:
         """Collect an already-completed provider without introducing a wait."""
+        nonlocal providers_finished
         provider = pending_by_index.pop(index, None)
         if provider is None:
             return
@@ -293,8 +354,15 @@ def run_research_mode(
             # A completion callback and Event publication are ordered, but keep
             # this defensive branch non-blocking if a custom task ever differs.
             pending_by_index[index] = provider
+            return
         except Exception as e:
             provider_errors.append({"provider": provider, "error": str(e)})
+        providers_finished += 1
+        emit_progress(
+            float(providers_finished),
+            progress_total,
+            f"Provider {providers_finished}/{provider_total} finished: {provider}",
+        )
 
     def drain_completed() -> None:
         """Harvest all completions currently observable in arrival order."""
@@ -405,9 +473,19 @@ def run_research_mode(
     else:
         deduped, dedup_count = fuse_results(provider_results, max_results)
     urls = [r.get("url") for r in deduped if r.get("url")][:max(0, max_extract_urls)]
+    emit_progress(
+        float(provider_total + 1),
+        progress_total,
+        f"Search complete: {len(deduped)} results from {len(provider_results)}/{provider_total} providers",
+    )
     extracted = {"provider": None, "results": []}
     extraction_error = None
     if urls:
+        emit_progress(
+            float(provider_total + 2),
+            progress_total,
+            f"Extracting {len(urls)} sources",
+        )
         remaining = remaining_budget()
         if remaining is not None and remaining <= 0:
             extraction_error = "skipped: research time budget exhausted"
@@ -436,6 +514,17 @@ def run_research_mode(
         extraction_error = extracted.get("error")
         if not extracted.get("results") and not extraction_error:
             extraction_error = "Extraction returned no source text."
+    if urls:
+        read_count = sum(
+            1 for item in extracted.get("results", []) or []
+            if isinstance(item, dict) and not item.get("error")
+            and (item.get("content") or item.get("raw_content"))
+        )
+        emit_progress(
+            float(provider_total + 3),
+            progress_total,
+            f"Extracted {read_count}/{len(urls)} sources",
+        )
 
     routing = {
         "providers_queried": [p for p, _ in provider_results],
@@ -474,6 +563,7 @@ def run_research_mode(
     if diversity_rerank:
         metadata["diversity_reranked"] = len(diversity_duplicates)
 
+    emit_progress(progress_total, progress_total, "Finalizing research results")
     return {
         "mode": "research",
         "provider": "research",
