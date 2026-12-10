@@ -87,17 +87,25 @@ def test_auto_routing_off_without_default_provider_uses_configured_priority(monk
 
 
 def test_auto_routing_off_without_default_or_keys_never_routes_to_none(monkeypatch):
+    # Without keys, auto_route_provider must report an explicit empty-candidate
+    # outcome (provider=None, reason="no_available_providers") rather than
+    # fabricating "serper" or stringifying None into a provider name "None".
     _clear_provider_env(monkeypatch)
     config = _deepcopy_default_config()
     config["auto_routing"]["enabled"] = False
     config["default_provider"] = None
 
     routing = search.auto_route_provider("latest AI news", config)
-    assert routing["provider"] not in (None, "None")
+    assert routing["provider"] is None
+    assert routing["reason"] == "no_available_providers"
+    assert routing["candidate_order"] == []
+    assert routing["auto_routed"] is False
 
     result = search.run_search_request(query="latest AI news", no_cache=True, config=config)
-    assert "None" not in str(result.get("provider"))
+    assert result.get("provider") is None
+    assert result.get("error_type") == "provider_setup_required"
     assert "None" not in str(result.get("error", ""))
+    assert "serper" not in str(result.get("error", "")).lower()
     assert result.get("error")  # a clear setup error, not "All providers failed - None"
 
 

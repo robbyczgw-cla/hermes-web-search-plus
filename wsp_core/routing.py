@@ -7,7 +7,7 @@ and a small measured table; the fallback chain after it follows
 
 import re
 import time
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, List, Mapping, NamedTuple, Optional, Tuple
 
 from .config import (
     DEFAULT_CONFIG,
@@ -342,12 +342,33 @@ def route_query(query: str, config: Dict[str, Any]) -> Dict[str, Any]:
     if not order:
         return {
             **routing,
-            "provider": auto_config.get("fallback_provider", "serper"),
+            "provider": None,
             "confidence": 0.0,
             "confidence_level": "low",
             "reason": "no_available_providers",
         }
     return {**routing, "provider": order[0]}
+
+
+def resolve_auto_routed(
+    requested_provider: Optional[str],
+    routing_metadata: Optional[Mapping[str, Any]] = None,
+) -> bool:
+    """Single source of truth for whether a search actually used auto-routing.
+
+    Explicit provider calls are never auto-routed. When ``provider="auto"``
+    (or omitted), preserve an explicit ``auto_routed`` boolean from routing
+    metadata (e.g. ``False`` when ``auto_routing.enabled`` is false) and
+    default to ``True``.
+    """
+    requested = str(requested_provider or "auto").strip().lower()
+    if requested != "auto":
+        return False
+    if isinstance(routing_metadata, Mapping) and isinstance(
+        routing_metadata.get("auto_routed"), bool
+    ):
+        return routing_metadata["auto_routed"]
+    return True
 
 
 def auto_route_provider(query: str, config: Dict[str, Any]) -> Dict[str, Any]:

@@ -81,7 +81,10 @@ def test_set_auto_allow_alone_puts_donsetch_into_auto_search(monkeypatch, tmp_pa
     wsp = load_plugin()
     parser = argparse.ArgumentParser()
     wsp._web_search_plus_cli_setup(parser)
-    for state, routed in (("on", "donsetch"), ("off", "serper")):
+    # When auto_allow is turned back off and no other search provider is
+    # configured, route_query() returns provider=None instead of fabricating
+    # an unconfigured "serper" fallback.
+    for state, routed in (("on", "donsetch"), ("off", None)):
         args = parser.parse_args(["config", "set-auto-allow", "donsetch", state, "--config-path", str(config_path)])
         args.func(args)
         config = wsp_config.load_config()

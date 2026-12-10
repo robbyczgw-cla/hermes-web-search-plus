@@ -52,6 +52,7 @@ from .wsp_core.credentials import (
     secrets_view,
     set_secret_resolver,
 )
+from .wsp_core import doctor as _doctor
 from .wsp_core import readiness
 from .wsp_core.env_loader import clean_env_value as _shared_clean_env_value
 from .wsp_core.cache import MAX_STORED_TEXT_CHARS, store_web_text
@@ -1378,6 +1379,15 @@ def _web_search_plus_cli_setup(parser: argparse.ArgumentParser) -> None:
     status.add_argument("--env-path", help=argparse.SUPPRESS)  # ignored since 5.1: status reads keys through Hermes
     status.add_argument("--config-path", help="Override web-search-plus config.json path")
 
+    doctor = subs.add_parser("doctor", help="Inspect provider readiness, SQLite circuit state, and local cache health")
+    doctor.add_argument("--json", action="store_true", help="Print doctor report as JSON")
+    doctor.add_argument(
+        "--live",
+        action="store_true",
+        help="Run additional local integrity checks (no live vendor network probes)",
+    )
+    doctor.add_argument("--config-path", help="Override web-search-plus config.json path")
+
     setup = subs.add_parser("setup", help="Show which provider keys are missing and how to store them through Hermes")
     setup.add_argument("providers", nargs="*", help="Provider names to configure (overrides --preset)")
     setup.add_argument("--preset", default="starter", help="starter, lean, search, extract, self-hosted, or all (default: starter)")
@@ -1639,6 +1649,25 @@ def _web_search_plus_cli_command(args: Any) -> None:
 
     if command == "config":
         _handle_config_command(args)
+        return
+
+    if command == "doctor":
+        config_path = getattr(args, "config_path", None)
+        path = Path(config_path) if config_path else _get_plugin_config_path()
+        desktop = _desktop_settings(path)
+        config = _apply_desktop_settings(json.loads(json.dumps(_load_behavior_config(path))), desktop)
+        raw = _raw_config_json(path)
+        if isinstance(raw, Mapping):
+            # Preserve non-routing sections (e.g. v3.state_path, donsetch.binary,
+            # or file-inline api_key sections so readiness can report ignored_source).
+            for key, value in raw.items():
+                if key not in config and isinstance(value, Mapping):
+                    config[key] = json.loads(json.dumps(dict(value)))
+        report = _doctor.run_doctor(config, live=bool(getattr(args, "live", False)))
+        if getattr(args, "json", False):
+            print(json.dumps(redact_secrets(report), indent=2, ensure_ascii=False))
+        else:
+            print(_doctor.format_doctor_text(report))
         return
 
     if command == "status":

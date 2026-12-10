@@ -56,7 +56,6 @@ from .config import (
     apply_profile_effects,
     get_api_key,
     is_self_hosted_profile,
-    keyless_public_allowed,
     load_config,
     provider_configured,
     validate_api_key,
@@ -84,8 +83,6 @@ from .result_redirects import CACHE_POLICY, clean_result_redirects, combined_red
 from .urls import clean_result_urls
 from .provider_registry import (
     EXTRACT_PROVIDER_IDS,
-    PROVIDER_STARTUP_DIAGNOSTICS,
-    PROVIDER_SPECS,
     SEARCH_PROVIDER_IDS,
     doctor_catalog,
 )
@@ -123,6 +120,7 @@ from .orchestrator_v3 import (
 from .runtime_v3 import response_from_legacy
 from .state_store_v3 import SQLiteStateStore
 from .urls import domain_filter_tokens, domain_filters
+from . import doctor as _doctor
 from . import providers as _providers
 from . import extract as _extract
 from .routing import (
@@ -130,6 +128,7 @@ from .routing import (
     _provider_auto_allowed,
     auto_route_provider,
     explain_routing,
+    resolve_auto_routed,
 )
 from .extract import extract_plus
 
@@ -141,90 +140,18 @@ resolve_extract_provider_priority = _extract.resolve_extract_provider_priority
 PROVIDER_DOCTOR_CATALOG = doctor_catalog()
 
 
-def _doctor_error(error_type: str, message: str) -> Dict[str, str]:
-    """Return a deliberately sanitized doctor error.
-
-    Doctor output is often pasted into issues/support chats. Keep it useful without
-    echoing private URLs, filesystem paths, tokens, or corrupt raw cache values.
-    """
-    safe_messages = {
-        "config": "Provider configuration is invalid; inspect local config/env for this provider.",
-        "cooldown": "Provider health cache has an invalid cooldown entry; reset provider health cache if it persists.",
-    }
-    return {"type": error_type, "message": safe_messages.get(error_type, "Provider diagnostic failed.")}
-
-
-def _doctor_provider_has_error_type(provider_report: Dict[str, Any], error_type: str) -> bool:
-    error = provider_report.get("error")
-    if isinstance(error, dict):
-        return error.get("type") == error_type
-    if isinstance(error, list):
-        return any(isinstance(item, dict) and item.get("type") == error_type for item in error)
-    return False
+def run_doctor(config: Dict[str, Any], *, live: bool = False) -> Dict[str, Any]:
+    """Run local diagnostics over readiness, SQLite circuit state, and cache health."""
+    return _doctor.run_doctor(
+        config,
+        live=live,
+        cache_dir=CACHE_DIR,
+        cooldown_fn=provider_in_cooldown,
+    )
 
 
 def _build_doctor_report(config: Dict[str, Any], *, live: bool = False) -> Dict[str, Any]:
-    auto_config = config.get("auto_routing", {})
-    disabled = set(auto_config.get("disabled_providers", []) or [])
-    providers = []
-    for provider, spec in PROVIDER_DOCTOR_CATALOG.items():
-        errors = []
-        try:
-            in_cooldown, remaining = provider_in_cooldown(provider)
-            cooldown = {"active": bool(in_cooldown), "remaining_seconds": int(remaining)}
-        except (TypeError, ValueError):
-            cooldown = {"active": False, "remaining_seconds": 0}
-            errors.append(_doctor_error("cooldown", "invalid provider health cache value"))
-
-        try:
-            key_present = bool(get_api_key(provider, config))
-        except (ProviderConfigError, ValueError):
-            key_present = False
-            errors.append(_doctor_error("config", "invalid provider configuration"))
-
-        spec_obj = PROVIDER_SPECS.get(provider)
-        keyless = bool(spec_obj and spec_obj.keyless)
-        keyless_enabled = keyless and keyless_public_allowed(provider, config)
-
-        provider_report = {
-            "provider": provider,
-            "env_var": spec["env_var"],
-            "search_capable": spec["search_capable"],
-            "extract_capable": spec["extract_capable"],
-            "key_present": key_present,
-            "keyless": keyless,
-            "keyless_public_enabled": keyless_enabled,
-            "auto_allowed": _provider_auto_allowed(provider, auto_config),
-            "disabled": provider in disabled,
-            "cooldown": cooldown,
-        }
-        if errors:
-            provider_report["error"] = errors[0] if len(errors) == 1 else errors
-        providers.append(provider_report)
-
-    usable = [p for p in providers if (p["key_present"] or p["keyless_public_enabled"]) and not p["disabled"]]
-    config_errors = [p for p in providers if _doctor_provider_has_error_type(p, "config")]
-    return {
-        "ok": bool(usable) and not config_errors,
-        "mode": "live" if live else "offline",
-        "config": {
-            "auto_routing_enabled": auto_config.get("enabled", True),
-            "default_provider": config.get("default_provider"),
-            "fallback_provider": auto_config.get("fallback_provider"),
-            "disabled_providers": sorted(disabled),
-        },
-        "cache": {
-            "dir": str(CACHE_DIR),
-            "exists": CACHE_DIR.exists(),
-            "writable": os.access(CACHE_DIR if CACHE_DIR.exists() else CACHE_DIR.parent, os.W_OK),
-            "provider_health_file": str(CACHE_DIR / "provider_health.json"),
-        },
-        "providers": providers,
-        "startup_diagnostics": [
-            {"module": diagnostic.module, "code": diagnostic.code}
-            for diagnostic in PROVIDER_STARTUP_DIAGNOSTICS
-        ],
-    }
+    return run_doctor(config, live=live)
 
 
 def run_provider_bench(config: Dict[str, Any], **kwargs) -> Dict[str, Any]:
@@ -244,30 +171,12 @@ def format_bench_text(report: Dict[str, Any]) -> str:
     return bench.format_bench_text(report)
 
 
+def format_doctor_text(report: Dict[str, Any]) -> str:
+    return _doctor.format_doctor_text(report)
+
+
 def _format_doctor_text(report: Dict[str, Any]) -> str:
-    lines = ["Web Search Plus Doctor", f"Mode: {report['mode']}", f"OK: {report['ok']}", "", "Providers:"]
-    for provider in report["providers"]:
-        capabilities = []
-        if provider["search_capable"]:
-            capabilities.append("search")
-        if provider["extract_capable"]:
-            capabilities.append("extract")
-        cooldown = provider["cooldown"]
-        cooldown_text = f"cooldown {cooldown['remaining_seconds']}s" if cooldown["active"] else "no cooldown"
-        keyless_text = ""
-        if provider.get("keyless"):
-            keyless_text = f"keyless={'on' if provider.get('keyless_public_enabled') else 'off'} "
-        lines.append(
-            f"- {provider['provider']}: env={provider['env_var']} "
-            f"key={'yes' if provider['key_present'] else 'no'} "
-            f"{keyless_text}"
-            f"capabilities={','.join(capabilities)} "
-            f"auto_allowed={'yes' if provider['auto_allowed'] else 'no'} "
-            f"disabled={'yes' if provider['disabled'] else 'no'} "
-            f"{cooldown_text}"
-        )
-    lines.extend(["", f"Cache: {report['cache']['dir']} (writable={report['cache']['writable']})"])
-    return "\n".join(lines)
+    return format_doctor_text(report)
 
 
 def build_parser_for_tests() -> argparse.ArgumentParser:
@@ -333,7 +242,11 @@ Full docs: See README.md and SKILL.md
         help="Run doctor, benchmark, or reversible state-migration maintenance",
     )
     parser.add_argument("--json", action="store_true", help="Emit JSON for maintenance commands")
-    parser.add_argument("--live", action="store_true", help="Allow doctor to run live provider smokes (reserved; offline by default)")
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        help="Run additional local integrity checks for doctor; live vendor network probes are not executed (offline by default)",
+    )
     parser.add_argument(
         "--bench",
         action="store_true",
@@ -788,12 +701,12 @@ def main():
         return
 
     if args.command == "doctor":
-        report = _build_doctor_report(config, live=args.live)
+        report = run_doctor(config, live=args.live)
         if args.json or args.compact:
             indent = None if args.compact else 2
             print(json.dumps(report, indent=indent, ensure_ascii=False))
         else:
-            print(_format_doctor_text(report))
+            print(format_doctor_text(report))
         return
 
     if args.command == "bench" or args.bench:
@@ -1157,7 +1070,7 @@ def _execute_search_request_core(args, config: Dict[str, Any]) -> Tuple[Dict[str
                 }, 1
             provider = routing["provider"]
             routing_info = {
-                "auto_routed": True,
+                "auto_routed": resolve_auto_routed(args.provider, routing),
                 "provider": provider,
                 "confidence": routing["confidence"],
                 "confidence_level": routing["confidence_level"],
@@ -1332,6 +1245,13 @@ def _execute_search_request_core(args, config: Dict[str, Any]) -> Tuple[Dict[str
                 "routing": routing_info,
                 "cooldown_skips": cooldown_skips,
             }
+            add_provider_setup_guidance(
+                error_result,
+                "search",
+                providers_to_try,
+                config,
+                requested_provider=getattr(args, "provider", None) or "auto",
+            )
             return error_result, 1
 
         diversity_rerank, near_duplicate_threshold = _diversity_settings(config)
@@ -1387,7 +1307,7 @@ def _execute_search_request_core(args, config: Dict[str, Any]) -> Tuple[Dict[str
             getattr(args, "_v3_planned_routing", None) or routing_info
         ),
     )
-    if not args.no_cache and args.query:
+    if not args.no_cache and args.query and provider:
         cached_result = cache_get(
             query=args.query,
             provider=provider,
@@ -1579,7 +1499,11 @@ def _execute_search_request_core(args, config: Dict[str, Any]) -> Tuple[Dict[str
         return result, 0
     else:
         error_result = {
-            "error": "All providers failed",
+            "error": (
+                "All providers failed"
+                if eligible_providers
+                else "No configured search provider is available for this request."
+            ),
             "provider": provider,
             "query": args.query,
             "routing": routing_info,
@@ -1603,11 +1527,8 @@ def _plan_search_v3(request: RequestV3, config: Dict[str, Any]) -> ProviderPlan:
     auto_config = config.get("auto_routing", {})
     if requested == "auto":
         routed = auto_route_provider(request.input["query"], config)
-        if routed.get("error_type"):
-            # ProviderPlan is intentionally non-empty even for a local
-            # preflight error; execution returns before this placeholder can
-            # be contacted.
-            return ProviderPlan(("keenable",), "keenable", routing_metadata=dict(routed))
+        if routed.get("error_type") or not routed.get("provider"):
+            return ProviderPlan((), None, routing_metadata=dict(routed))
         selected = str(routed["provider"])
     else:
         selected = requested
@@ -1877,8 +1798,8 @@ def _execute_research_v3(
         payload["error"] = "All research providers failed"
 
     routing_info = dict(plan.routing_metadata)
-    routing_info.setdefault(
-        "auto_routed", str(request.routing.get("provider") or "auto") == "auto"
+    routing_info["auto_routed"] = resolve_auto_routed(
+        request.routing.get("provider"), plan.routing_metadata
     )
     routing_info.setdefault("routing_policy", ROUTING_POLICY)
     payload = _finalize_research_result(
@@ -1933,6 +1854,37 @@ def _execute_search_v3(
                 "results": [],
                 "metadata": {"profile": config.get("profile")},
             },
+            stages=("admission",),
+        )
+    if not plan.candidate_order:
+        requested = str(request.routing.get("provider") or "auto")
+        is_research = str(request.options.get("mode") or "normal") == "research"
+        routing: Dict[str, Any] = {
+            **plan.routing_metadata,
+            "provider": None,
+            "auto_routed": resolve_auto_routed(requested, plan.routing_metadata),
+            "fallback_used": False,
+        }
+        if is_research:
+            routing["mode"] = "research"
+        payload: Dict[str, Any] = {
+            "error": "No configured search provider is available for this request.",
+            "provider": None,
+            "query": request.input["query"],
+            "results": [],
+            "routing": routing,
+            "provider_errors": [],
+        }
+        add_provider_setup_guidance(
+            payload,
+            "search",
+            [],
+            config,
+            requested_provider=requested,
+        )
+        return CapabilityExecution(
+            payload=payload,
+            provider_attempts=(),
             stages=("admission",),
         )
     if str(request.options.get("mode") or "normal") == "research":
@@ -2012,6 +1964,7 @@ def _execute_search_v3(
     payload = race.payload
     successful_provider = race.provider
 
+    requested = str(request.routing.get("provider") or "auto")
     if payload is None:
         payload = {
             "error": "All providers failed",
@@ -2019,7 +1972,9 @@ def _execute_search_v3(
             "query": request.input["query"],
             "results": [],
             "routing": {
+                **plan.routing_metadata,
                 "provider": plan.selected_provider,
+                "auto_routed": resolve_auto_routed(requested, plan.routing_metadata),
                 "fallback_used": False,
             },
             "provider_errors": [
@@ -2037,15 +1992,14 @@ def _execute_search_v3(
             ],
         }
         add_provider_setup_guidance(payload, "search", list(plan.candidate_order), config,
-                                    requested_provider=str(request.routing.get("provider") or "auto"))
+                                    requested_provider=requested)
     else:
         routing = payload.setdefault("routing", {})
-        requested = str(request.routing.get("provider") or "auto")
         if requested == "auto":
             routing.update(plan.routing_metadata)
-            routing["auto_routed"] = True
             routing["provider"] = successful_provider
             payload["provider"] = successful_provider
+        routing["auto_routed"] = resolve_auto_routed(requested, plan.routing_metadata)
         if successful_provider != plan.selected_provider:
             routing["fallback_used"] = True
             routing["original_provider"] = plan.selected_provider

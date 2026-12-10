@@ -199,13 +199,15 @@ def test_a_measured_provider_beats_the_user_priority_for_the_first_slot():
     assert _first(QUERY["general"], config) == "tavily"
 
 
-def test_no_configured_provider_falls_back_to_fallback_provider_with_zero_confidence():
+def test_no_configured_provider_returns_no_selected_provider_with_zero_confidence():
+    # Empty candidate pools must not fabricate an unconfigured fallback_provider
+    # (previously "serper") as the selected provider.
     config = _config(())
     config["auto_routing"]["fallback_provider"] = "serper"
 
     decision = search.auto_route_provider(QUERY["docs"], config)
 
-    assert decision["provider"] == "serper"
+    assert decision["provider"] is None
     assert decision["reason"] == "no_available_providers"
     assert decision["confidence"] == 0.0
     assert decision["confidence_level"] == "low"
@@ -600,9 +602,10 @@ def test_explain_routing_output_shape():
     json.dumps(explanation)
 
 
-def test_explain_routing_with_nothing_configured_reports_the_fallback_provider():
+def test_explain_routing_with_nothing_configured_reports_no_selected_provider():
     explanation = search.explain_routing(QUERY["general"], _config(()))
 
+    assert explanation["routing_decision"]["provider"] is None
     assert explanation["routing_decision"]["reason"] == "no_available_providers"
     assert explanation["routing_decision"]["candidate_order"] == []
     assert explanation["available_providers"] == []
