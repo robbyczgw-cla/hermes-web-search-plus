@@ -352,15 +352,18 @@ def _get_plugin_config_path() -> Path:
     return Path(__file__).parent.parent / "config.json"
 
 
-def _get_hermes_config_path() -> Path:
-    """Return the default Hermes config path inspected by the fast-path doctor."""
+def _get_hermes_home() -> Path:
+    """Return the active Hermes home directory, respecting multi-profile context."""
     try:
         from hermes_constants import get_hermes_home
     except ImportError:
-        home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
-    else:
-        home = Path(get_hermes_home())
-    return Path(os.environ.get("HERMES_CONFIG") or home / "config.yaml")
+        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+    return Path(get_hermes_home())
+
+
+def _get_hermes_config_path() -> Path:
+    """Return the default Hermes config path inspected by the fast-path doctor."""
+    return Path(os.environ.get("HERMES_CONFIG") or _get_hermes_home() / "config.yaml")
 
 
 def _yamlish_has_list_item(text: str, key: str, item: str) -> bool:
@@ -1094,7 +1097,7 @@ def _render_profile_checks(profile: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 def _setup_state_path() -> Path:
-    return Path(os.environ.get("HERMES_HOME", Path.home() / ".hermes")) / "state" / "web-search-plus-onboarding.json"
+    return _get_hermes_home() / "state" / "web-search-plus-onboarding.json"
 
 
 def _supports_color() -> bool:
