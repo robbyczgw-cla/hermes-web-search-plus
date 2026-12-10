@@ -1135,6 +1135,87 @@ class SQLiteStateStore:
             return None
         return self._budget_record(scope, window_key, row)
 
+    def active_circuits(self, *, now: int | None = None) -> list[dict[str, object]]:
+        """Return currently active (non-closed, unexpired) circuit rows.
+
+        Designed for read-only diagnostics such as ``doctor``: never writes to
+        the database and never exposes endpoints, credential fingerprints, or
+        lease tokens.
+        """
+        if not self._available:
+            return []
+        current = int(time.time()) if now is None else int(now)
+        priority = {
+            error_class: index
+            for index, error_class in enumerate(BLOCKING_ERROR_CLASSES)
+        }
+        try:
+            connection = self._connect()
+            try:
+                rows = connection.execute(
+                    """
+                    SELECT provider, capability, error_class, state,
+                           failure_count, open_until, updated_at
+                    FROM circuit_state
+                    """
+                ).fetchall()
+            finally:
+                connection.close()
+        except sqlite3.Error:
+            self._available = False
+            return []
+
+        active: list[dict[str, object]] = []
+        for row in rows:
+            try:
+                error_class = ErrorClass(str(row["error_class"]))
+                raw_state = CircuitState(str(row["state"]))
+            except ValueError:
+                continue
+            failure_count = int(row["failure_count"] or 0)
+            state = effective_circuit_state(error_class, raw_state, failure_count)
+            if state is CircuitState.CLOSED:
+                continue
+            open_until = int(row["open_until"]) if row["open_until"] is not None else None
+            if open_until is not None and open_until <= current:
+                continue
+            remaining = max(0, open_until - current) if open_until is not None else None
+            active.append(
+                {
+                    "provider": str(row["provider"]),
+                    "capability": str(row["capability"]),
+                    "error_class": error_class.value,
+                    "state": state.value,
+                    "failure_count": failure_count,
+                    "remaining_seconds": remaining,
+                }
+            )
+        active.sort(
+            key=lambda item: (
+                str(item["provider"]),
+                priority.get(ErrorClass(str(item["error_class"])), len(priority)),
+                str(item["capability"]),
+                -(item["remaining_seconds"] if isinstance(item["remaining_seconds"], int) else 0),
+            )
+        )
+        return active
+
+    def quick_check(self) -> tuple[bool, str]:
+        """Run a read-only SQLite integrity check without mutating the file."""
+        if not self._available:
+            return False, "unavailable"
+        try:
+            connection = self._connect()
+            try:
+                row = connection.execute("PRAGMA quick_check(1)").fetchone()
+            finally:
+                connection.close()
+            verdict = str(row[0]) if row else "unknown"
+            return verdict.lower() == "ok", "ok" if verdict.lower() == "ok" else "error"
+        except sqlite3.Error:
+            self._available = False
+            return False, "error"
+
     def adaptive_sample_rows(self) -> list[tuple[str, int, int, int, int]]:
         """Return (provider, sample_time, latency_ms, result_count, error) rows."""
         if not self._available:

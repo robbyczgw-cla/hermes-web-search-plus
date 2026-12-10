@@ -81,20 +81,25 @@ def test_missing_key_guidance_uses_setup_and_env_not_inline_config():
 
 
 def test_no_key_search_has_top_level_actionable_error():
+    # With no configured search provider, routing yields an empty candidate pool
+    # instead of attempting a fabricated "serper" filler.
     args = search.build_parser(config_module._deepcopy_default_config()).parse_args(['--query', 'offline first run', '--no-cache'])
     payload, code = search.execute_search_request(args, config_module._deepcopy_default_config())
     assert code != 0
+    assert payload['provider'] is None
     assert payload['error_type'] == 'provider_setup_required'
     assert 'hermes web-search-plus setup --preset starter' in '\n'.join(payload['how_to_fix'])
-    assert isinstance(payload['provider_errors'][0]['error'], str)
-    assert not payload['provider_errors'][0]['error'].startswith('{')
+    assert payload['provider_errors'] == []
+    assert isinstance(payload['error'], str) and not payload['error'].startswith('{')
 
 
 def test_native_search_no_key_has_actionable_error():
     payload = search.run_search_request(query='offline first run', no_cache=True, config=config_module._deepcopy_default_config())
+    assert payload['provider'] is None
     assert payload['error_type'] == 'provider_setup_required'
     assert 'hermes web-search-plus setup --preset starter' in '\n'.join(payload['how_to_fix'])
-    assert not payload['provider_errors'][0]['error'].startswith('{')
+    assert payload['provider_errors'] == []
+    assert isinstance(payload['error'], str) and not payload['error'].startswith('{')
 
 
 def test_human_status_matches_config_only_provider():

@@ -134,3 +134,22 @@ def test_research_summary_uses_query_ranked_span_not_prefix():
     assert "Ada Lovelace" in output
     assert "query-ranked" in output
     assert "showing first 500" not in output
+
+
+def test_tool_schemas_reject_unknown_parameters():
+    import jsonschema
+    import pytest
+
+    registered = {}
+
+    class Ctx:
+        def register_tool(self, **kwargs):
+            registered[kwargs["name"]] = kwargs["schema"]["parameters"]
+
+    plugin.register(Ctx())
+    for name, args in (
+        ("web_search_plus", {"query": "test", "max_results": 5}),
+        ("web_extract_plus", {"urls": ["https://example.com"], "bogus": 1}),
+    ):
+        with pytest.raises(jsonschema.ValidationError, match="Additional properties"):
+            jsonschema.validate(args, registered[name])

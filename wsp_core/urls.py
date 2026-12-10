@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
-from typing import Any, List, Optional, Tuple
+from typing import Any, Iterable, List, Optional, Tuple
 from urllib.parse import SplitResult, parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 
@@ -356,3 +356,45 @@ def domain_filters(include: Any, exclude: Any) -> Tuple[List[str], List[str]]:
             "which takes precedence, so no domain is left to search."
         )
     return allowed, exclude_hosts
+
+# Strict families take precedence over the generic sk-/fc- path-slug exception.
+_SECRET_PREFIX = re.compile(
+    r"(?<![A-Za-z0-9])(?:"
+    r"(?:sk-ant-|gh[pousr]_|github_pat_|xox[baprs]-|BSA|tvly-|pplx-|gsk_|hf_|sk_live_|rk_live_)[A-Za-z0-9_-]{10,}"
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}"
+    r"|eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"
+    r")"
+)
+_GENERIC_SK = re.compile(r"(?<![A-Za-z0-9])(?:sk|fc)-[A-Za-z0-9_-](?:\.?[A-Za-z0-9_-]){9,}")
+_URL_HEAD = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*://([^/?#]*)[^?#]*")
+
+
+def _word_slug(token: str, after: str) -> bool:
+    base, dot, ext = token.rpartition(".")
+    if dot:
+        if "." in base or after not in ("", "/", "?", "#") or not re.fullmatch(r"[a-z0-9]{1,5}", ext):
+            return False
+        token = base
+    chunks = [c for c in re.split(r"[-_.]", token[3:]) if c]
+    return (len(chunks) >= 2 and any(len(c) >= 3 and c.isalpha() for c in chunks)
+            and all(re.fullmatch(r"[a-z]{2,20}|[0-9]{2,4}", c) for c in chunks))
+
+
+def url_carries_secret(url: str, held_secrets: Iterable[str] = ()) -> bool:
+    """Detect credentials in a URL, including twice percent-decoded forms."""
+    secrets = tuple(s for s in held_secrets if isinstance(s, str) and len(s) >= 8)
+    form = url
+    for _ in range(3):
+        if any(s in form or unquote(s) in form for s in secrets):
+            return True
+        head = _URL_HEAD.match(form)
+        if head and "@" in head.group(1):
+            return True
+        if _SECRET_PREFIX.search(form):
+            return True
+        for match in _GENERIC_SK.finditer(form):
+            if not (head and head.end(1) <= match.start() and match.end() <= head.end()
+                    and _word_slug(match.group(), form[match.end():match.end() + 1])):
+                return True
+        form = unquote(form)
+    return False

@@ -103,7 +103,11 @@ def _attempts(
     for index, item in enumerate(_error_items(payload), 1):
         provider = str(
             item.get("provider")
-            or plan.candidate_order[min(index - 1, len(plan.candidate_order) - 1)]
+            or (
+                plan.candidate_order[min(index - 1, len(plan.candidate_order) - 1)]
+                if plan.candidate_order
+                else ""
+            )
         )
         error = _error(str(item.get("error") or "Provider execution failed"), provider)
         attempts.append(

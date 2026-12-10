@@ -1,11 +1,11 @@
 """
-web-search-plus — Hermes Plugin v5.1.10
+web-search-plus — Hermes Plugin v5.2.0
 Multi-provider web search, URL extraction, quality reports, and opt-in research mode.
 Ported from robbyczgw-cla/web-search-plus-plugin (OpenClaw) to Hermes Plugin API.
 """
 from __future__ import annotations
 
-__version__ = "5.1.10"
+__version__ = "5.2.0"
 
 import argparse
 import importlib
@@ -52,6 +52,7 @@ from .wsp_core.credentials import (
     secrets_view,
     set_secret_resolver,
 )
+from .wsp_core import doctor as _doctor
 from .wsp_core import readiness
 from .wsp_core.env_loader import clean_env_value as _shared_clean_env_value
 from .wsp_core.cache import MAX_STORED_TEXT_CHARS, store_web_text
@@ -352,15 +353,18 @@ def _get_plugin_config_path() -> Path:
     return Path(__file__).parent.parent / "config.json"
 
 
-def _get_hermes_config_path() -> Path:
-    """Return the default Hermes config path inspected by the fast-path doctor."""
+def _get_hermes_home() -> Path:
+    """Return the active Hermes home directory, respecting multi-profile context."""
     try:
         from hermes_constants import get_hermes_home
     except ImportError:
-        home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
-    else:
-        home = Path(get_hermes_home())
-    return Path(os.environ.get("HERMES_CONFIG") or home / "config.yaml")
+        return Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+    return Path(get_hermes_home())
+
+
+def _get_hermes_config_path() -> Path:
+    """Return the default Hermes config path inspected by the fast-path doctor."""
+    return Path(os.environ.get("HERMES_CONFIG") or _get_hermes_home() / "config.yaml")
 
 
 def _yamlish_has_list_item(text: str, key: str, item: str) -> bool:
@@ -1094,7 +1098,7 @@ def _render_profile_checks(profile: Mapping[str, Any]) -> str:
     return "\n".join(lines)
 
 def _setup_state_path() -> Path:
-    return Path(os.environ.get("HERMES_HOME", Path.home() / ".hermes")) / "state" / "web-search-plus-onboarding.json"
+    return _get_hermes_home() / "state" / "web-search-plus-onboarding.json"
 
 
 def _supports_color() -> bool:
@@ -1375,6 +1379,15 @@ def _web_search_plus_cli_setup(parser: argparse.ArgumentParser) -> None:
     status.add_argument("--env-path", help=argparse.SUPPRESS)  # ignored since 5.1: status reads keys through Hermes
     status.add_argument("--config-path", help="Override web-search-plus config.json path")
 
+    doctor = subs.add_parser("doctor", help="Inspect provider readiness, SQLite circuit state, and local cache health")
+    doctor.add_argument("--json", action="store_true", help="Print doctor report as JSON")
+    doctor.add_argument(
+        "--live",
+        action="store_true",
+        help="Run additional local integrity checks (no live vendor network probes)",
+    )
+    doctor.add_argument("--config-path", help="Override web-search-plus config.json path")
+
     setup = subs.add_parser("setup", help="Show which provider keys are missing and how to store them through Hermes")
     setup.add_argument("providers", nargs="*", help="Provider names to configure (overrides --preset)")
     setup.add_argument("--preset", default="starter", help="starter, lean, search, extract, self-hosted, or all (default: starter)")
@@ -1636,6 +1649,25 @@ def _web_search_plus_cli_command(args: Any) -> None:
 
     if command == "config":
         _handle_config_command(args)
+        return
+
+    if command == "doctor":
+        config_path = getattr(args, "config_path", None)
+        path = Path(config_path) if config_path else _get_plugin_config_path()
+        desktop = _desktop_settings(path)
+        config = _apply_desktop_settings(json.loads(json.dumps(_load_behavior_config(path))), desktop)
+        raw = _raw_config_json(path)
+        if isinstance(raw, Mapping):
+            # Preserve non-routing sections (e.g. v3.state_path, donsetch.binary,
+            # or file-inline api_key sections so readiness can report ignored_source).
+            for key, value in raw.items():
+                if key not in config and isinstance(value, Mapping):
+                    config[key] = json.loads(json.dumps(dict(value)))
+        report = _doctor.run_doctor(config, live=bool(getattr(args, "live", False)))
+        if getattr(args, "json", False):
+            print(json.dumps(redact_secrets(report), indent=2, ensure_ascii=False))
+        else:
+            print(_doctor.format_doctor_text(report))
         return
 
     if command == "status":
@@ -2653,40 +2685,27 @@ def register(ctx: Any) -> None:
 
     schema = {
         "name": "web_search_plus",
-        "description": (
-            "Web search through your configured providers. "
-            "Supports domain filters, freshness and research mode. "
-            "Automatic routing by query type: "
-            "Exa first for docs and academic queries, Brave first for all others "
-            "(general, news, local, community, security, shopping); "
-            "if a provider fails, is slow or returns nothing, the next configured one is tried. "
-            "SerpBase, Querit, Octen, TinyFish and DonSeTch run only when allowed for automatic search "
-            "or forced with the provider param. "
-            "All providers are constrained to source-result/source-text modes. "
-            "Override with provider param if needed."
-        ),
+        "description": "Search with routing and fallback. Exa first for docs and academic queries; Brave first for general, news, local, community, security, shopping; fallback on failure.",
         "parameters": {
             "type": "object",
+            "additionalProperties": False,
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "The search query",
                 },
                 "provider": {
                     "type": "string",
                     "enum": ["auto", *SEARCH_PROVIDER_IDS],
-                    "description": "Search provider. Use 'auto' for routing by query type (default).",
+                    "description": "Provider; auto routes by query type.",
                     "default": "auto",
                 },
                 "depth": {
                     "type": "string",
                     "enum": ["normal"],
-                    "description": "Exa source-result depth; fixed to normal by the source-only charter.",
                     "default": "normal",
                 },
                 "count": {
                     "type": "integer",
-                    "description": "Number of results to return (default: 5)",
                     "default": 5,
                     "minimum": 1,
                     "maximum": 20,
@@ -2694,72 +2713,58 @@ def register(ctx: Any) -> None:
                 "time_range": {
                     "type": "string",
                     "enum": ["day", "week", "month", "year"],
-                    "description": "Filter results by recency. Optional.",
                 },
                 "freshness": {
                     "type": "string",
                     "enum": ["day", "week", "month", "year"],
-                    "description": (
-                        "Unified recency filter (case-insensitive). Applied natively by serper, brave, "
-                        "querit, firecrawl, keenable, you, searxng, tavily, and exa; "
-                        "providers without recency support (linkup, parallel, serpbase) still "
-                        "run the search and report freshness.applied=false in result metadata. Optional."
-                    ),
+                    "description": "Recency filter; unsupported providers report it.",
                 },
                 "search_type": {
                     "type": "string",
                     "enum": ["search", "news"],
-                    "description": (
-                        "Result vertical: 'search' (default) or 'news'. Served natively by Serper "
-                        "(google.serper.dev/news) and TinyFish; other providers run the normal search and report "
-                        "search_type.applied=false in result metadata. Optional."
-                    ),
+                    "description": "News: Serper (google.serper.dev/news) and TinyFish; others report unsupported.",
                     "default": "search",
                 },
                 "include_domains": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Whitelist specific domains (e.g. ['arxiv.org', 'github.com']). Optional.",
                 },
                 "exclude_domains": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Blacklist specific domains (e.g. ['reddit.com']). Optional.",
                 },
                 "mode": {
                     "type": "string",
                     "enum": ["normal", "research"],
-                    "description": "normal = fast routed search; research = multi-provider search plus top-source extraction.",
+                    "description": "Multi-provider research and extraction.",
                     "default": "normal",
                 },
                 "quality_report": {
                     "type": "boolean",
-                    "description": "Attach routing/result quality diagnostics such as selected provider, skips, dedup count, domain diversity, and extraction recommendation.",
                     "default": False,
                 },
                 "research_time_budget": {
                     "type": "number",
-                    "description": "Best-effort wall-clock budget in seconds for research mode. Checked between provider calls and before extraction.",
                     "default": 55.0,
                     "minimum": 1,
                     "maximum": 75,
                 },
                 "country": {
                     "type": "string",
-                    "description": "ISO 3166-1 alpha-2 country override for providers with region parameters (e.g. 'at', 'fr'). Beats configured locale defaults and query location hints. Optional.",
+                    "description": "ISO 3166-1 alpha-2 country override.",
                 },
                 "language": {
                     "type": "string",
-                    "description": "ISO 639-1 language override for providers with language parameters (e.g. 'de'). Beats configured locale defaults and 'auto' query language inference. Optional.",
+                    "description": "ISO 639-1 language override.",
                 },
                 "no_cache": {
                     "type": "boolean",
-                    "description": "Bypass the search cache and fetch live results. Use for recency queries when a cached hit would be stale.",
+                    "description": "Bypass search cache.",
                     "default": False,
                 },
                 "cache_ttl": {
                     "type": "integer",
-                    "description": "Search-cache TTL in seconds. Recency queries and freshness filters cap this automatically (hour/live 60s, day/latest 300s, week 1800s, otherwise 3600s).",
+                    "description": "Cache TTL in seconds; recency may cap it.",
                     "minimum": 1,
                     "maximum": 86400,
                 },
@@ -2895,6 +2900,7 @@ def register(ctx: Any) -> None:
         ),
         "parameters": {
             "type": "object",
+            "additionalProperties": False,
             "properties": {
                 "urls": {"type": "array", "items": {"type": "string"}, "description": "URLs to extract"},
                 "provider": {"type": "string", "enum": ["auto", *EXTRACT_PROVIDER_IDS], "default": "auto"},

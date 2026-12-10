@@ -80,3 +80,55 @@ def test_extracted_sources_carry_query_ranked_passages():
     assert all(len(p["text"]) <= 300 for p in passages)
     assert any("ExceptionGroup" in p["text"] for p in passages)
     assert all(LONG_PAGE[p["start"]:p["end"]].strip() for p in passages)
+
+
+def test_research_mode_emits_monotonic_progress_and_ignores_callback_errors():
+    events = []
+
+    def cb(progress, total, message):
+        events.append((progress, total, message))
+        if len(events) == 2:
+            raise RuntimeError("host progress consumer failed")
+
+    payload = research.run_research_mode(
+        query="progress test",
+        research_providers=["alpha", "beta"],
+        execute_search=lambda name: _results(f"{name}-1"),
+        extract_urls=lambda urls: {
+            "provider": "fake",
+            "results": [{"url": urls[0], "content": "Extracted source body"}],
+        },
+        max_results=5,
+        max_extract_urls=1,
+        quorum_enabled=False,
+        progress_cb=cb,
+    )
+
+    assert len(payload["results"]) == 2
+    assert len(events) >= 6
+    values = [p for p, _t, _m in events]
+    assert values == sorted(values)
+    assert len(values) == len(set(values))
+    assert events[0][0] == 0.0
+    assert events[-1][0] == events[-1][1]
+    assert "Finalizing" in events[-1][2]
+
+
+def test_research_progress_contextvar_reaches_run_research_mode():
+    events = []
+
+    with research.research_progress(lambda p, t, m: events.append((p, t, m))):
+        research.run_research_mode(
+            query="contextvar progress",
+            research_providers=["alpha"],
+            execute_search=lambda _name: _results("a"),
+            extract_urls=lambda _urls: {"provider": None, "results": []},
+            max_results=3,
+            max_extract_urls=0,
+            quorum_enabled=False,
+        )
+
+    assert events
+    assert events[0][0] == 0.0
+    assert events[-1][0] == events[-1][1]
+    assert research._RESEARCH_PROGRESS.get() is None

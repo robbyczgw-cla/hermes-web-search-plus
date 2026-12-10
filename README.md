@@ -21,7 +21,11 @@ Run Hermes from your phone? See [HUI+](https://hermesui.xyz).
 
 > Ported from [web-search-plus-plugin](https://github.com/robbyczgw-cla/web-search-plus-plugin) for the [Hermes Agent](https://github.com/NousResearch/hermes-agent) plugin API.
 
-Current release: **v5.1.10**. Version history: [Changelog](CHANGELOG.md).
+Current release: **v5.2.0**. Version history: [Changelog](CHANGELOG.md).
+
+### What's new in 5.2
+
+- **5.2.0:** ready for Hermes v1.0.0: native `wsp` backend declares static capabilities for the Desktop/Webapp Tools UI, strict and 50% leaner tool schemas (`additionalProperties: false`), Secret-in-URL extraction guard, multi-profile onboarding hint isolation, unified `hermes web-search-plus doctor`, and a consistent fallback/`auto_routed` contract. See the [5.2.0 release notes](docs/RELEASE_NOTES_V520.md).
 
 ### What's new in 5.1
 

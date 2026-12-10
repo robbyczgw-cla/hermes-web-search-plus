@@ -142,11 +142,12 @@ class WSPNativeBackend(WebSearchProvider):
             # Offline config inspection only; never probe vendor I/O here.
         return False
 
+    # Capabilities are static; availability remains opt-in for registry routing.
     def supports_search(self) -> bool:
-        return self._selected("search")
+        return True
 
     def supports_extract(self) -> bool:
-        return self._selected("extract")
+        return True
 
     def is_keyless_available(self) -> bool:
         # Never participate in the keyless free-tier walk.

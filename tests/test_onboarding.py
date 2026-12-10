@@ -668,12 +668,21 @@ def test_search_auto_route_uses_default_provider_when_auto_disabled(monkeypatch)
     assert routing["auto_routed"] is False
 
 
-def test_search_auto_route_falls_back_to_priority_when_auto_disabled_without_default():
+def test_search_auto_route_falls_back_to_priority_when_auto_disabled_without_default(monkeypatch):
+    # With a configured provider, auto-routing off without default_provider
+    # picks from configured priority (with auto_routed=False). Without any
+    # configured provider, route_query() returns provider=None instead of
+    # fabricating an unconfigured "serper" fallback.
     config = {"default_provider": None, "auto_routing": {"enabled": False}}
 
-    routing = search.auto_route_provider("latest AI news", config)
+    empty_routing = search.auto_route_provider("latest AI news", config)
+    assert empty_routing["provider"] is None
+    assert empty_routing["reason"] == "no_available_providers"
+    assert empty_routing["auto_routed"] is False
 
-    assert routing["provider"] not in (None, "None")
+    monkeypatch.setenv("BRAVE_API_KEY", "brave-test-key-123456")
+    routing = search.auto_route_provider("latest AI news", config)
+    assert routing["provider"] == "brave"
     assert routing["auto_routed"] is False
 
 
@@ -1382,6 +1391,34 @@ def test_session_hint_names_the_hermes_command(tmp_path):
 
     assert "hermes web-search-plus setup" in hint["message"]
     assert "setup.py" not in hint["message"]
+
+
+def test_session_hint_state_is_isolated_per_profile_home(tmp_path, monkeypatch):
+    import types
+
+    profile_a = tmp_path / "profile-a"
+    profile_b = tmp_path / "profile-b"
+    active = [profile_a]
+    constants = types.ModuleType("hermes_constants")
+    constants.get_hermes_home = lambda: active[0]
+    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "shared"))
+
+    assert wsp._setup_state_path() == profile_a / "state" / "web-search-plus-onboarding.json"
+    hint_a1 = wsp._unconfigured_session_hint(env={})
+    hint_a2 = wsp._unconfigured_session_hint(env={})
+    assert hint_a1 is not None
+    assert hint_a2 is None
+    assert (profile_a / "state" / "web-search-plus-onboarding.json").exists()
+    assert not (tmp_path / "shared" / "state" / "web-search-plus-onboarding.json").exists()
+
+    active[0] = profile_b
+    assert wsp._setup_state_path() == profile_b / "state" / "web-search-plus-onboarding.json"
+    hint_b1 = wsp._unconfigured_session_hint(env={})
+    hint_b2 = wsp._unconfigured_session_hint(env={})
+    assert hint_b1 is not None
+    assert hint_b2 is None
+    assert (profile_b / "state" / "web-search-plus-onboarding.json").exists()
 
 
 def _rescue_state(tmp_path, body):

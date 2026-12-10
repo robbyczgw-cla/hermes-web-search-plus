@@ -72,7 +72,7 @@ def _request_cache_ttl(request: RequestV3, plan: Optional[ProviderPlan] = None) 
 @dataclass(frozen=True)
 class ProviderPlan:
     candidate_order: Tuple[str, ...]
-    selected_provider: str
+    selected_provider: Optional[str]
     routing_metadata: Dict[str, Any] = field(default_factory=dict)
     mode: str = "classic"
     execution_id: str = field(
@@ -83,7 +83,9 @@ class ProviderPlan:
         if self.mode != "classic":
             raise ValueError("provider plan mode must be classic")
         if not self.candidate_order:
-            raise ValueError("provider plan requires candidates")
+            if self.selected_provider is not None:
+                raise ValueError("empty provider plan cannot have a selected provider")
+            return
         if self.selected_provider not in self.candidate_order:
             raise ValueError("selected provider must be in candidate_order")
 

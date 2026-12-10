@@ -57,6 +57,7 @@ from .orchestrator_v3 import (
 from .runtime_v3 import response_from_legacy
 from .state_store_v3 import SQLiteStateStore
 from .extract_match import match_extract_items
+from .urls import url_carries_secret
 
 
 EXTRACT_PROVIDER_PRIORITY = list(EXTRACT_PROVIDER_IDS)
@@ -1188,6 +1189,17 @@ def _extract_adapter() -> CapabilityAdapter:
     )
 
 
+
+def _guard_extract_secrets(urls, config):
+    keys = [
+        get_api_key(provider, config)
+        for provider in PROVIDER_SPECS
+        if provider not in ("searxng", "donsetch")
+    ]
+    if any(isinstance(url, str) and url_carries_secret(url, keys) for url in urls):
+        raise ExtractUrlSecurityError("Extraction URL blocked: URL contains a secret")
+
+
 def run_extract_request_v3(
     request: RequestV3,
     *,
@@ -1195,6 +1207,7 @@ def run_extract_request_v3(
 ) -> ResponseV3:
     """Execute a native extract RequestV3 through the canonical orchestrator."""
     runtime_config = config or load_config()
+    _guard_extract_secrets(request.input["urls"], runtime_config)
     return execute_v3_request(request, _extract_adapter(), runtime_config).response
 
 
@@ -1228,6 +1241,10 @@ def extract_plus(
             "requested_provider": selected,
         }
     runtime_config = config or load_config()
+    try:
+        _guard_extract_secrets(urls, runtime_config)
+    except ExtractUrlSecurityError as exc:
+        return {"provider": selected, "results": [], "error": str(exc), "requested_provider": selected}
     request = legacy_request_to_v3(
         Capability.EXTRACT,
         {
