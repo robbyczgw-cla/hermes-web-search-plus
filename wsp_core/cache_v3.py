@@ -294,7 +294,9 @@ class ResponseCacheV3:
     def path_for(
         self, request: RequestV3, *, vary: Optional[Dict[str, Any]] = None
     ) -> Path:
-        entry_id = derive_cache_key(request, vary=vary)
+        return self._entry_path(request, derive_cache_key(request, vary=vary))
+
+    def _entry_path(self, request: RequestV3, entry_id: str) -> Path:
         return self.response_root / request.capability.value / f"{entry_id}.json"
 
     @staticmethod
@@ -445,7 +447,7 @@ class ResponseCacheV3:
                     "identity": extraction_identity.canonical_form(),
                 }
             )
-        self._atomic_write(self.path_for(request, vary=vary), envelope)
+        self._atomic_write(self._entry_path(request, entry_id), envelope)
         return entry_id
 
     def get(
@@ -457,8 +459,8 @@ class ResponseCacheV3:
         now: int,
         vary: Optional[Dict[str, Any]] = None,
     ) -> CacheLookupV3:
-        path = self.path_for(request, vary=vary)
         entry_id = derive_cache_key(request, vary=vary)
+        path = self._entry_path(request, entry_id)
         extraction_identity = _extraction_identity_from_vary(vary)
         read_status, envelope = self._read_for_lookup(
             path,

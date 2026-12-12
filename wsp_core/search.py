@@ -1549,14 +1549,20 @@ def _plan_search_v3(request: RequestV3, config: Dict[str, Any]) -> ProviderPlan:
     if not fixed_provider_mode and (
         (research_mode and requested == "auto") or expand_candidates
     ):
-        for provider in auto_config.get("provider_priority", list(SEARCH_PROVIDER_IDS)):
-            if (
-                provider not in candidates
-                and provider not in disabled
-                and _provider_auto_allowed(provider, auto_config)
-                and provider_configured(provider, config)
-            ):
-                candidates.append(provider)
+        # Automatic routing already evaluated readiness for this priority
+        # list. Fixed requests and partial configs can use a different list.
+        routed_order = routed.get("candidate_order")
+        if "provider_priority" in auto_config and routed_order and routed_order[0] == selected:
+            candidates = list(routed_order)
+        else:
+            for provider in auto_config.get("provider_priority", list(SEARCH_PROVIDER_IDS)):
+                if (
+                    provider not in candidates
+                    and provider not in disabled
+                    and _provider_auto_allowed(provider, auto_config)
+                    and provider_configured(provider, config)
+                ):
+                    candidates.append(provider)
     if research_mode:
         # Research is a bounded fan-out, not a fallback chain. Use the same
         # diversity-biased provider selection as the standalone research path,
