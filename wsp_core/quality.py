@@ -211,8 +211,7 @@ def rerank_domain_diversity(
     return head + overflow, len(overflow)
 
 
-def _url_matches_rule(url: str, rule: str) -> bool:
-    domain = _result_domain(url)
+def _url_matches_rule(url: str, domain: str, rule: str) -> bool:
     if "/" not in rule:
         return _domain_matches_rule(domain, rule)
     normalized = host_and_path(url)
@@ -238,7 +237,8 @@ _VENDOR_PROMOTE_CLASSES = frozenset({"docs", "security", "news"})
 
 
 def _is_social(url: str) -> bool:
-    return any(_domain_matches_rule(_result_domain(url), host) for host in _SOCIAL_HOSTS)
+    domain = _result_domain(url)
+    return any(_domain_matches_rule(domain, host) for host in _SOCIAL_HOSTS)
 
 
 def _query_terms(query: str) -> set:
@@ -261,7 +261,10 @@ def _is_named_vendor_domain(url: str, query_terms: set) -> bool:
     ``injection`` in injection.readthedocs.io). ``typescriptlang.org`` matches
     "typescript" because the label starts with the query word.
     """
-    domain = _result_domain(url)
+    return _matches_vendor(_result_domain(url), query_terms)
+
+
+def _matches_vendor(domain: str, query_terms: set) -> bool:
     if not domain or not query_terms:
         return False
     labels = [label for label in domain.split(".") if label]
@@ -313,17 +316,18 @@ def rerank_results_for_intent(
     scored: List[Tuple[float, int, Dict[str, Any]]] = []
     for idx, item in enumerate(results):
         url = item.get("url", "")
+        domain = _result_domain(url)
         title = (item.get("title") or "").lower()
         snippet = (item.get("snippet") or item.get("description") or "").lower()
         score = float(len(results) - idx) * 0.01
-        if _is_named_vendor_domain(url, query_terms):
+        if _matches_vendor(domain, query_terms):
             # The project or vendor the query names is the primary source and
             # outranks generic hosts such as github.com or readthedocs.io:
             # "nginx proxy_pass" -> nginx.org, "Ivanti CVE" -> ivanti.com.
             score += 12.0
-        elif any(_url_matches_rule(url, rule) for rule in rules.get("boost", [])):
+        elif any(_url_matches_rule(url, domain, rule) for rule in rules.get("boost", [])):
             score += 10.0
-        if any(_url_matches_rule(url, rule) for rule in rules.get("demote", [])):
+        if any(_url_matches_rule(url, domain, rule) for rule in rules.get("demote", [])):
             score -= 16.0 if score >= 10.0 else 6.0
         if "official" in q and ("official" in title or "official" in snippet):
             score += 1.0
@@ -350,8 +354,8 @@ def build_authority_signals(routing_class: str, results: List[Dict[str, Any]]) -
     demoted_domains = []
     boosted_flags = []
     for url, domain in zip(urls, domains):
-        boosted = any(_url_matches_rule(url, rule) for rule in rules.get("boost", []))
-        demoted = any(_url_matches_rule(url, rule) for rule in rules.get("demote", []))
+        boosted = any(_url_matches_rule(url, domain, rule) for rule in rules.get("boost", []))
+        demoted = any(_url_matches_rule(url, domain, rule) for rule in rules.get("demote", []))
         boosted_flags.append(boosted)
         if boosted:
             boosted_domains.append(domain)

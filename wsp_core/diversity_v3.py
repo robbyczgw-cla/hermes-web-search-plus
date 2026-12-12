@@ -168,11 +168,16 @@ def snippet_similarity(a: str, b: str) -> float:
     Text shorter than three words has no trigram evidence and therefore scores
     ``0.0`` rather than becoming an accidental near-duplicate.
     """
-    shingles_a = _word_trigrams(a)
-    shingles_b = _word_trigrams(b)
+    return _jaccard(_word_trigrams(a), _word_trigrams(b))
+
+
+def _jaccard(
+    shingles_a: set[Tuple[str, str, str]], shingles_b: set[Tuple[str, str, str]]
+) -> float:
     if not shingles_a or not shingles_b:
         return 0.0
-    return len(shingles_a & shingles_b) / len(shingles_a | shingles_b)
+    common = len(shingles_a & shingles_b)
+    return common / (len(shingles_a) + len(shingles_b) - common)
 
 
 def _snippet_for(item: Mapping[str, Any]) -> str:
@@ -210,12 +215,13 @@ def _duplicate_analysis(
         else:
             canonical_seen[canonical] = index
 
-    snippets = [_snippet_for(item) for item in results]
+    # Tokenize once per result. Only the set intersections depend on the pair.
+    shingles = [_word_trigrams(_snippet_for(item)) for item in results] if len(results) > 1 else []
     content_kept_for_index: Dict[int, int] = {}
     near_duplicate_pair_count = 0
-    for dropped_candidate in range(len(results)):
+    for dropped_candidate, candidate in enumerate(shingles):
         for kept in range(dropped_candidate):
-            if snippet_similarity(snippets[kept], snippets[dropped_candidate]) >= threshold:
+            if _jaccard(shingles[kept], candidate) >= threshold:
                 near_duplicate_pair_count += 1
                 content_kept_for_index.setdefault(dropped_candidate, kept)
 
