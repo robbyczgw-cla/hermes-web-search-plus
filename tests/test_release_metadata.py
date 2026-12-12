@@ -7,7 +7,7 @@ from pathlib import Path
 
 from plugin_loader import load_plugin
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_VERSION = "5.2.0"
+EXPECTED_VERSION = "6.0.0"
 
 
 def _load_plugin_module():
@@ -59,6 +59,8 @@ def test_current_release_surfaces_and_attribution():
     current_surfaces = "\n".join((readme, release_notes, user_guide, env_template))
 
     assert f"Current release: **v{EXPECTED_VERSION}**" in readme
+    notes = f"docs/RELEASE_NOTES_V{EXPECTED_VERSION.replace('.', '')}.md"
+    assert (ROOT / notes).is_file() and notes in readme
     # The README links the changelog and the Hound migration instead of every release note.
     assert "docs/DONSETCH.md#migration-from-hound" in readme
     assert "CHANGELOG.md#breaking-changes" in readme

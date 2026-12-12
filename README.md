@@ -12,7 +12,7 @@
 
 [Setup](#quick-start) · [Tool examples](#the-two-tools) · [Native Hermes backend](docs/NATIVE_BACKEND.md) · [MCP for other apps](https://github.com/robbyczgw-cla/web-search-plus-mcp)
 
-Current release: **v5.2.0**. [Release notes](docs/RELEASE_NOTES_V520.md) · [Changelog](CHANGELOG.md)
+Current release: **v6.0.0**. [Release notes](docs/RELEASE_NOTES_V600.md) · [Changelog](CHANGELOG.md)
 
 ## Quick Start
 
@@ -107,7 +107,7 @@ web_search_plus(query="Python asyncio TaskGroup official documentation", count=3
 web_search_plus(query="compare recent open-source agent frameworks", mode="research", quality_report=True)
 ```
 
-On the development branch, `detail="links"` keeps titles, URLs, available dates and the search header. It omits snippets and page excerpts. Omit `detail` for the usual output. Both views can use the same cached search. Research mode still performs its usual work even when excerpts are hidden.
+`detail="links"` keeps titles, URLs, available dates and the search header. It omits snippets and page excerpts. Omit `detail` for the usual output. Both views can use the same cached search. Research mode still performs its usual work even when excerpts are hidden.
 
 ### `web_extract_plus`
 
@@ -179,6 +179,10 @@ MIT — see [LICENSE](LICENSE).
 
 <details>
 <summary>Release highlights and upgrade notes</summary>
+
+### What's new in 6.0
+
+- Request `detail="links"` to collect citations without snippets. Normal searches can reuse a concurrent cache fill. Documentation searches give more weight to the named project's reference pages. [Upgrade from 5.2.0](docs/RELEASE_NOTES_V600.md#upgrading-from-520)
 
 ### What's new in 5.2
 
