@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from wsp_core import provider_registry
+from wsp_core import http_client, provider_registry
 
 # Any existing executable satisfies the binary check; the tests patch the call.
 TRUE_BIN = shutil.which("true") or "/bin/true"
@@ -476,7 +476,9 @@ def test_failed_mcp_paths_raise_typed_errors_and_reap_child(tmp_path, monkeypatc
     binary, state, env = _write_fake(tmp_path, mode=mode)
     monkeypatch.setenv("DONSETCH_FAKE_MODE", mode)
     monkeypatch.setenv("DONSETCH_FAKE_STATE", env["DONSETCH_FAKE_STATE"])
-    with pytest.raises(RuntimeError, match=error):
+    # The provider config clamps to five seconds. Use the actual per-attempt
+    # cap to exercise a short deadline while still launching the subprocess.
+    with http_client.request_timeout_cap(1.0), pytest.raises(RuntimeError, match=error):
         spec.execute_extract(
             None,
             "donsetch",
@@ -486,7 +488,7 @@ def test_failed_mcp_paths_raise_typed_errors_and_reap_child(tmp_path, monkeypatc
             False,
             False,
             False,
-            {"donsetch": {"timeout": 1}},
+            {"donsetch": {"timeout": 5}},
             False,
         )
     pid = int((state / "pid").read_text(encoding="utf-8"))

@@ -51,7 +51,7 @@ def test_healthy_local_server_deadlines_do_not_open_circuit(tmp_path, monkeypatc
 
     monkeypatch.setattr(http_client, "_proxy_applies", lambda *_: False)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     store = SQLiteStateStore(tmp_path / "state.sqlite3")
     engine = AttemptEngine(store)

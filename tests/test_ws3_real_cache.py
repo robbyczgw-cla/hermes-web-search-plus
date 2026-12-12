@@ -167,7 +167,7 @@ def test_copied_real_cache_is_truthful_and_http_rendering_has_no_side_effects(
         state_path=state_path,
         config={},
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     try:
         for path in (

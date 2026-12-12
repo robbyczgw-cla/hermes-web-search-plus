@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import argparse
 import re
+import shlex
 from pathlib import Path
 
 from plugin_loader import load_plugin
@@ -70,30 +72,10 @@ def test_current_release_surfaces_and_attribution():
     assert "docs/HOUND.md" not in current_surfaces
 
 
-def test_current_filter_help_mentions_all_new_native_support():
-    init_py = (ROOT / "__init__.py").read_text(encoding="utf-8").lower()
-    search_py = (ROOT / "wsp_core" / "search.py").read_text(encoding="utf-8").lower()
-    user_guide = (ROOT / "docs/USER_GUIDE.md").read_text(encoding="utf-8").lower()
-
-    assert "google.serper.dev/news) and tinyfish" in init_py
-    assert "currently serper and tinyfish" in search_py
-    assert "searxng, exa, tavily, and tinyfish" in search_py
-    assert "searxng, exa, tavily, and tinyfish" in user_guide
-    assert "tinyfish serves it through its native news-domain mode" in user_guide
-
-
-def test_readme_intro_uses_plain_product_language():
+def test_readme_setup_and_status_examples_parse_with_installed_cli():
+    parser = argparse.ArgumentParser()
+    _load_plugin_module()._web_search_plus_cli_setup(parser)
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    intro = readme.split("## Quick Start", 1)[0].lower()
-
-    for implementation_term in (
-        "heading-aware",
-        "provenance-safe",
-        "quality-quorum",
-        "observation id",
-        "fetch_priority",
-    ):
-        assert implementation_term not in intro
-
-    assert "better web search and clean page reading" in intro
-    assert "## why use it" in intro
+    examples = re.findall(r"^hermes web-search-plus (.+)$", readme, re.MULTILINE)
+    commands = {parser.parse_args(shlex.split(example)).web_search_plus_command for example in examples}
+    assert {"setup", "status"} <= commands

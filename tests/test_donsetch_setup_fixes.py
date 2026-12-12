@@ -19,7 +19,7 @@ import textwrap
 import pytest
 
 from plugin_loader import load_plugin
-from wsp_core import extract
+from wsp_core import extract, http_client
 
 plugin = load_plugin("wsp_plugin_donsetch_setup_under_test")
 
@@ -123,9 +123,11 @@ def test_binary_not_on_path_is_a_config_error_in_the_engine(tools, monkeypatch):
 
 def test_hung_binary_is_a_timeout_not_internal(tools, tmp_path, monkeypatch):
     binary = _fake_binary(tmp_path, hang=True)
-    text = _extract(tools, binary, monkeypatch)
-    assert "timed out" in text
-    result = extract.extract_plus(["https://a.example/x"], provider="donsetch")
+    # Verify both user-facing and structured errors against a real hung child.
+    with http_client.request_timeout_cap(1.0):
+        text = _extract(tools, binary, monkeypatch)
+        assert "timed out" in text
+        result = extract.extract_plus(["https://a.example/x"], provider="donsetch")
     assert result["fallback_errors"][0]["error"] == "timeout"
 
 
