@@ -62,7 +62,10 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(302, b"", {"Location": "/json?redirected=1"})
         elif path == "/slow":
             time.sleep(1.5)
-            self._send(200, b"{}")
+            try:
+                self._send(200, b"{}")
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # The read-timeout test has already closed the socket.
         else:
             self._send(404, b'{"error": "nope"}')
 
@@ -84,13 +87,14 @@ def server():
     srv.lock = threading.Lock()
     srv.peers = set()
     srv.requests = []
-    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     t.start()
     http_client.reset_connection_pool()
     yield srv, f"http://127.0.0.1:{srv.server_address[1]}"
     http_client.reset_connection_pool()
     srv.shutdown()
     srv.server_close()
+    t.join(timeout=2)
 
 
 _POOLED_URLOPEN = http_client.urlopen

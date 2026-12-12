@@ -96,8 +96,10 @@ def test_engine_retries_brave_429_after_reset_as_a_second_try(tmp_path):
 def test_brave_429_retry_never_starts_after_the_deadline(tmp_path):
     fake = FakeBrave([(429, POLICY), (200, POLICY)])
     # The 1 s reset wait would end past the deadline: no second request.
-    engine, context = _brave_engine(tmp_path, deadline=time.monotonic() + 0.5)
-    with mock.patch.object(providers, "make_get_request", fake):
+    # Keep SQLite setup and runner load out of the half-second retry window.
+    engine, context = _brave_engine(tmp_path, deadline=100.5)
+    with mock.patch.object(time, "monotonic", return_value=100.0), \
+         mock.patch.object(providers, "make_get_request", fake):
         execution = engine.execute(context, lambda: providers.search_brave("q", "brave-test-key"))
     assert fake.calls == 1
     assert execution.payload is None

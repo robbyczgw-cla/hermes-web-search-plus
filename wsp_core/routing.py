@@ -302,14 +302,22 @@ def route_query(query: str, config: Dict[str, Any]) -> Dict[str, Any]:
         preferred = list(priority)
     else:
         preferred = [INTENT_FIRST_PROVIDER.get(intent.intent), *MEASURED_PROVIDER_ORDER, *priority]
-    first = next(
-        (p for p in preferred if p and _auto_eligible(p, config, auto_config, disabled)), None
-    )
-    # The order an automatic search tries providers in: the first provider, then
-    # the fallback chain in provider_priority order (search._plan_search_v3).
-    order: List[str] = [first] if first else []
+    # The intent and fallback lists overlap. Check readiness at most once
+    # per provider in this decision, never across queries or profiles.
+    checked: set[str] = set()
+    order: List[str] = []
+    for provider in preferred:
+        if not provider or provider in checked:
+            continue
+        checked.add(provider)
+        if _auto_eligible(provider, config, auto_config, disabled):
+            order.append(provider)
+            break
     for provider in priority:
-        if provider not in order and _auto_eligible(provider, config, auto_config, disabled):
+        if provider in checked:
+            continue
+        checked.add(provider)
+        if _auto_eligible(provider, config, auto_config, disabled):
             order.append(provider)
     auto_excluded = [
         provider for provider in PROVIDER_SPECS

@@ -153,3 +153,24 @@ def test_tool_schemas_reject_unknown_parameters():
     ):
         with pytest.raises(jsonschema.ValidationError, match="Additional properties"):
             jsonschema.validate(args, registered[name])
+
+
+def test_links_view_keeps_citations_and_warning_without_excerpts():
+    registered = {}
+
+    class Ctx:
+        def register_tool(self, **kwargs):
+            registered[kwargs["name"]] = kwargs
+
+    plugin.register(Ctx())
+    tool = registered["web_search_plus"]
+    assert "links" in tool["schema"]["parameters"]["properties"]["detail"]["enum"]
+    data = {"provider": "brave", "query": "docs", "cached": True,
+            "source_summaries": [{"url": "https://example.org", "content": "page body"}],
+            "results": [{"title": "Title", "url": "https://example.org", "snippet": "snippet body"}]}
+    with mock.patch.object(plugin, "_run_search", return_value=data):
+        short = tool["handler"]({"query": "docs", "detail": "links"})
+        normal = tool["handler"]({"query": "docs"})
+    assert "Title" in short and "https://example.org" in short and "cached" in short
+    assert "untrusted" in short and "body" not in short
+    assert "snippet body" in normal and "page body" in normal

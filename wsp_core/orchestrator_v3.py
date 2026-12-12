@@ -12,13 +12,14 @@ import os
 import time
 import unicodedata
 import uuid
+from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 from . import cache as legacy_cache
 from .budget_preflight_v3 import PreflightDecision, run_budget_preflight
-from .cache_v3 import ResponseCacheV3, response_payload_from_cache_material
+from .cache_v3 import ResponseCacheV3, coordinated_search, response_payload_from_cache_material
 from .contract_v3 import (
     Capability,
     DegradedReason,
@@ -397,6 +398,21 @@ def execute_v3_request(
                 request, plan, preflight, response_cache, v3_config
             )
         request, plan = _apply_budget_preflight(request, plan, preflight)
+    with ExitStack() as stack:
+        return _execute_planned(request, adapter, plan, runtime_config, response_cache, preflight, stack)
+
+
+def _execute_planned(
+    request: RequestV3,
+    adapter: CapabilityAdapter,
+    plan: ProviderPlan,
+    runtime_config: Dict[str, Any],
+    response_cache: ResponseCacheV3,
+    preflight: PreflightDecision,
+    stack: ExitStack,
+) -> ExecutedV3:
+    v3_config = runtime_config.get("v3") or {}
+    policy_mode = plan.mode
     cache_mode = str(request.cache.get("mode") or "prefer")
     cache_allowed = True
     if cache_mode != "bypass" and adapter.cache_eligible is not None:
@@ -417,9 +433,26 @@ def execute_v3_request(
     if not isinstance(cache_vary, dict):
         raise ValueError("cache vary material must be an object")
     if cache_enabled:
+        ttl_seconds = _request_cache_ttl(request, plan)
+        if (
+            request.capability is Capability.SEARCH and cache_mode == "prefer"
+            and ttl_seconds > 0 and plan.candidate_order
+            and request.options.get("mode", "normal") == "normal"
+        ):
+            budget_ms = request.budget.get("max_wall_time_ms")
+            if type(budget_ms) is not int or budget_ms <= 0:
+                budget_ms = None
+            waited = stack.enter_context(coordinated_search(
+                response_cache.path_for(cache_request, vary=cache_vary),
+                plan.candidate_order, budget_ms,
+            ))
+            if waited and budget_ms:
+                request = replace(request, budget={
+                    **request.budget, "max_wall_time_ms": max(1, budget_ms - waited),
+                })
         lookup = response_cache.get(
             cache_request,
-            ttl_seconds=_request_cache_ttl(request, plan),
+            ttl_seconds=ttl_seconds,
             allow_stale_seconds=int(request.cache.get("allow_stale_seconds", 0)),
             now=int(time.time()),
             vary=cache_vary,
@@ -430,15 +463,6 @@ def execute_v3_request(
                 or ()
             )
             if cached_order == plan.candidate_order:
-                cache_status = {
-                    "disposition": lookup.disposition,
-                    "entry_id": lookup.entry_id,
-                    "age_seconds": lookup.age_seconds,
-                    "ttl_seconds": _request_cache_ttl(request, plan),
-                    "served_stale": lookup.disposition == "stale_hit",
-                    "source_contract_version": "3.0",
-                    "origin_execution_id": lookup.payload.get("origin_execution_id"),
-                }
                 cached_payload = response_payload_from_cache_material(
                     lookup.payload,
                     request_id=request.request_id or plan.execution_id,
@@ -446,32 +470,20 @@ def execute_v3_request(
                     disposition=lookup.disposition,
                     entry_id=str(lookup.entry_id or ""),
                     age_seconds=int(lookup.age_seconds or 0),
-                    ttl_seconds=_request_cache_ttl(request, plan),
+                    ttl_seconds=ttl_seconds,
                 )
                 cached_response = ResponseV3.from_dict(cached_payload)
-                cached_routing = {
-                    **cached_response.routing_receipt,
-                    "mode": policy_mode,
-                    "shadow_observation": None,
-                }
-                warnings = list(cached_response.warnings)
-                status = cached_response.status
+                # The cache projection already has a neutral routing receipt,
+                # no current attempts and this lookup's TTL and execution ID.
                 if lookup.disposition == "stale_hit":
-                    status = ResponseStatus.DEGRADED
-                    warnings.append(
-                        {
+                    cached_response = replace(
+                        cached_response,
+                        status=ResponseStatus.DEGRADED,
+                        warnings=[*cached_response.warnings, {
                             "code": DegradedReason.SERVED_STALE.value,
                             "message": "Served stale cached response.",
-                        }
+                        }],
                     )
-                cached_response = replace(
-                    cached_response,
-                    status=status,
-                    provider_attempts=[],
-                    routing_receipt=cached_routing,
-                    cache_status=cache_status,
-                    warnings=warnings,
-                )
                 cached_response = _with_budget_preflight(cached_response, preflight)
                 if adapter.finalize_response is not None:
                     cached_response = adapter.finalize_response(
@@ -575,23 +587,20 @@ def execute_v3_request(
             "_v3_provider_attempts": list(provider_attempts),
         }
     response = adapter.normalize(request, plan, normalization_payload)
-    if attempts_authoritative:
-        response = replace(response, provider_attempts=list(provider_attempts))
-    routing_receipt = {**response.routing_receipt, "mode": policy_mode}
-    if "shadow_observation" in routing_receipt:
-        routing_receipt["shadow_observation"] = None
-    response = replace(response, routing_receipt=routing_receipt)
+    # Each dataclass replacement validates the entire evidence tree. Assemble
+    # the final metadata together, keeping full validation on the result.
+    attempts = list(provider_attempts) if attempts_authoritative else response.provider_attempts
     response = _with_budget_preflight(response, preflight)
+    receipt = complete_routing_receipt_v3(
+        {**response.routing_receipt, "mode": policy_mode}, attempts, shadow_observation=None
+    )
+    bypassed = cache_mode == "bypass" or (cache_mode == "prefer" and not cache_allowed)
     response = replace(
         response,
-        routing_receipt=complete_routing_receipt_v3(
-            response.routing_receipt,
-            list(response.provider_attempts),
-            shadow_observation=None,
-        ),
+        provider_attempts=attempts,
+        routing_receipt=receipt,
+        cache_status={"disposition": "bypassed"} if bypassed else response.cache_status,
     )
-    if cache_mode == "bypass" or (cache_mode == "prefer" and not cache_allowed):
-        response = replace(response, cache_status={"disposition": "bypassed"})
     if adapter.finalize_response is not None:
         response = adapter.finalize_response(request, plan, response, runtime_config)
     if response.capability is not request.capability:

@@ -1,11 +1,11 @@
 """
-web-search-plus — Hermes Plugin v5.2.0
+web-search-plus — Hermes Plugin v6.0.0
 Multi-provider web search, URL extraction, quality reports, and opt-in research mode.
 Ported from robbyczgw-cla/web-search-plus-plugin (OpenClaw) to Hermes Plugin API.
 """
 from __future__ import annotations
 
-__version__ = "5.2.0"
+__version__ = "6.0.0"
 
 import argparse
 import importlib
@@ -2275,7 +2275,7 @@ def _routing_header_bits(routing: Any) -> List[str]:
     return bits
 
 
-def _format_results(data: dict, *, now: Optional[datetime] = None) -> str:
+def _format_results(data: dict, *, links_only: bool = False, now: Optional[datetime] = None) -> str:
     """Format search results for LLM consumption.
 
     ``now`` is the clock for relative dates ("3 days ago"); tests pass a fixed one.
@@ -2402,7 +2402,7 @@ def _format_results(data: dict, *, now: Optional[datetime] = None) -> str:
         lines.append("")
 
     source_summaries = data.get("source_summaries") or []
-    if source_summaries:
+    if source_summaries and not links_only:
         lines.append("Extracted source summaries:")
         for i, src in enumerate(source_summaries, 1):
             url = src.get("url", "")
@@ -2433,7 +2433,7 @@ def _format_results(data: dict, *, now: Optional[datetime] = None) -> str:
         lines.append(f"{i}. {title}" + (f" [published {published}]" if published else ""))
         if url:
             lines.append(f"   {_one_line(str(url))}")
-        if snippet:
+        if snippet and not links_only:
             lines.append(f"   {_display_snippet(str(snippet))}")
         lines.append("")
 
@@ -2739,6 +2739,11 @@ def register(ctx: Any) -> None:
                     "description": "Multi-provider research and extraction.",
                     "default": "normal",
                 },
+                "detail": {
+                    "type": "string",
+                    "enum": ["standard", "links"],
+                    "description": "Use links for titles and URLs without snippets or page excerpts.",
+                },
                 "quality_report": {
                     "type": "boolean",
                     "default": False,
@@ -2780,10 +2785,11 @@ def register(ctx: Any) -> None:
                 exclude_domains: Optional[List[str]] = None, mode: str = "normal",
                 quality_report: bool = False, research_time_budget: float = 55.0,
                 country: Optional[str] = None, language: Optional[str] = None,
-                no_cache: bool = False, cache_ttl: Optional[int] = None, **kwargs) -> str:
+                no_cache: bool = False, cache_ttl: Optional[int] = None, detail: str = "standard", **kwargs) -> str:
         # Hermes registry passes the entire input dict as first positional arg
         if isinstance(args_or_query, dict):
             query = args_or_query.get("query", "")
+            detail = args_or_query.get("detail", detail)
             provider = args_or_query.get("provider", provider)
             # An explicit count wins; otherwise use defaults.max_results
             # (config.json or the Desktop "Max results" setting).
@@ -2843,7 +2849,7 @@ def register(ctx: Any) -> None:
         if isinstance(data, dict):
             # Text-only facts for the header; the engine result stays as it is.
             data = {**data, **trace, "elapsed_ms": int((time.monotonic() - started) * 1000)}
-        return _format_results(data)
+        return _format_results(data, links_only=detail == "links")
 
     def search_configured() -> bool:
         return bool(_readiness_states(list(SEARCH_PROVIDER_IDS)) & readiness.ACCEPTED)

@@ -324,3 +324,18 @@ def test_a_non_empty_answer_is_still_cached(monkeypatch, keyed):
     assert second["results"][0]["snippet"] == "from serper"
     assert second["cached"] is True
     assert calls == ["serper"]
+
+
+def test_short_deadline_leaves_time_for_an_available_fallback(monkeypatch, keyed):
+    _route_to(monkeypatch, "serper")
+    release = threading.Event()
+    monkeypatch.setattr(providers, "search_serper", _slow("serper", release))
+    monkeypatch.setattr(providers, "search_brave", _answer("brave"))
+    config = _config()
+    del config["v3"]["hedge_min_delay_seconds"]
+    try:
+        response = _v3_search(config, max_wall_time_ms=1000, max_provider_attempts=2)
+        assert response.routing_receipt["selected_provider"] == "brave"
+        assert response.status.value == "ok"
+    finally:
+        release.set()

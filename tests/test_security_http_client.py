@@ -42,6 +42,13 @@ def _serve(routes):
         def log_message(self, *a):
             pass
 
+        def handle(self):
+            try:
+                super().handle()
+            except (ConnectionResetError, BrokenPipeError):
+                # The size-limit tests deliberately disconnect before reading the body.
+                self.close_connection = True
+
         def _do(self):
             length = int(self.headers.get("Content-Length") or 0)
             body = self.rfile.read(length) if length else b""
@@ -60,7 +67,8 @@ def _serve(routes):
         do_GET = do_POST = _do
 
     server = _Recorder(Handler)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    # The default 500 ms poll delays teardown of each test server.
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     return server
 
 

@@ -6,6 +6,9 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -286,6 +289,36 @@ def _extraction_identity_from_vary(
     return ExtractionCacheIdentityV3.from_canonical_form(raw_identity)
 
 
+# Only the completion signal is shared. Each caller reads and validates the
+# cache under its own TTL, plan, credential scope and execution ID.
+_pending: dict[tuple[Path, tuple[str, ...]], threading.Event] = {}
+_pending_lock = threading.Lock()
+
+
+@contextmanager
+def coordinated_search(path: Path, candidates: tuple[str, ...], budget_ms: int | None):
+    """Wait for one in-process cache fill, reserving time for an independent miss."""
+    key = (path, candidates)
+    with _pending_lock:
+        event = _pending.get(key)
+        leader = event is None
+        if leader:
+            event = _pending[key] = threading.Event()
+    if leader:
+        try:
+            yield 0
+        finally:
+            with _pending_lock:
+                del _pending[key]
+                event.set()
+    else:
+        # A failed, empty or slow fill must never strand another caller.
+        timeout = min(10.0, budget_ms / 2000) if budget_ms else 10.0
+        started = time.monotonic()
+        event.wait(timeout)
+        yield int((time.monotonic() - started) * 1000)
+
+
 class ResponseCacheV3:
     def __init__(self, root: str | Path):
         self.root = Path(root)
@@ -294,7 +327,9 @@ class ResponseCacheV3:
     def path_for(
         self, request: RequestV3, *, vary: Optional[Dict[str, Any]] = None
     ) -> Path:
-        entry_id = derive_cache_key(request, vary=vary)
+        return self._entry_path(request, derive_cache_key(request, vary=vary))
+
+    def _entry_path(self, request: RequestV3, entry_id: str) -> Path:
         return self.response_root / request.capability.value / f"{entry_id}.json"
 
     @staticmethod
@@ -445,7 +480,7 @@ class ResponseCacheV3:
                     "identity": extraction_identity.canonical_form(),
                 }
             )
-        self._atomic_write(self.path_for(request, vary=vary), envelope)
+        self._atomic_write(self._entry_path(request, entry_id), envelope)
         return entry_id
 
     def get(
@@ -457,8 +492,8 @@ class ResponseCacheV3:
         now: int,
         vary: Optional[Dict[str, Any]] = None,
     ) -> CacheLookupV3:
-        path = self.path_for(request, vary=vary)
         entry_id = derive_cache_key(request, vary=vary)
+        path = self._entry_path(request, entry_id)
         extraction_identity = _extraction_identity_from_vary(vary)
         read_status, envelope = self._read_for_lookup(
             path,

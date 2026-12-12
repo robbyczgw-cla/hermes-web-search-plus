@@ -1049,12 +1049,10 @@ _BASE64_IMAGE_RE = re.compile(r"data:image/[^;]+;base64,[A-Za-z0-9+/=]+")
 
 def _validate_no_banned_fields(value: Any) -> None:
     if isinstance(value, dict):
-        span_fields = {"start", "end", "text", "score", "within_preview"}
-        is_span = set(value) == span_fields
         for key, child in value.items():
             if key in _BANNED_CANONICAL_FIELDS:
                 raise ValueError(f"banned canonical field: {key}")
-            if key == "score" and not is_span:
+            if key == "score" and value.keys() != {"start", "end", "text", "score", "within_preview"}:
                 raise ValueError("bare score is banned; use typed provider_score")
             if key == "type" and child == "synthesis":
                 raise ValueError("banned canonical type: synthesis")

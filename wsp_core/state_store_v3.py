@@ -282,6 +282,10 @@ def initialize_state_schema(connection: sqlite3.Connection) -> None:
         raise
 
 
+# Parallel first requests must not read the file between O_EXCL and close.
+_secret_init_lock = threading.Lock()
+
+
 class SQLiteStateStore:
     """Durable policy state; persisted blocks fail closed, I/O loss degrades safely."""
 
@@ -298,7 +302,8 @@ class SQLiteStateStore:
         self._request_budgets: dict[tuple[str, str], list[int]] = {}
         self._request_budgets_lock = threading.Lock()
         self._owner_token = secrets.token_hex(8)
-        self._initialize_local_secret()
+        with _secret_init_lock:
+            self._initialize_local_secret()
         self._initialize()
         if not self._secret_available:
             self._available = False
@@ -396,7 +401,8 @@ class SQLiteStateStore:
             # on every call.
             self._unavailable_since = time.monotonic()
             if not self._secret_available:
-                self._initialize_local_secret()
+                with _secret_init_lock:
+                    self._initialize_local_secret()
             if not self._secret_available:
                 return False
             self._initialize()

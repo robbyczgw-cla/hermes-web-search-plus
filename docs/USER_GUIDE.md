@@ -452,6 +452,7 @@ Parameters:
 | `search_type` | string | `"search"` | Result vertical: `search` or `news` |
 | `include_domains` | string[] | — | Restrict search to domains |
 | `exclude_domains` | string[] | — | Exclude domains |
+| `detail` | string | `standard` | Use `links` for titles, URLs and available dates without snippets or page excerpts. This changes presentation only. |
 | `quality_report` | boolean | `false` | Include routing diagnostics, provider scores, result counts, authority signals, and extraction recommendation |
 | `mode` | string | `"normal"` | `normal` or opt-in `research` |
 | `research_time_budget` | number | `55.0` | Best-effort seconds budget for research mode |
