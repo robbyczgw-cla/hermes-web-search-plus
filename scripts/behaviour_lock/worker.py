@@ -706,9 +706,9 @@ def _tool_call(ctx: FakeContext, plugin: types.ModuleType, case: Dict[str, Any])
     formatter_name = "_format_results" if tool == "web_search_plus" else "_format_extract_results"
     original = getattr(plugin, formatter_name)
 
-    def spy(data):
+    def spy(data, **options):
         captured["payload"] = copy.deepcopy(data)
-        return original(data)
+        return original(data, **options)
 
     setattr(plugin, formatter_name, spy)
     started = time.monotonic()

@@ -6,6 +6,9 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -284,6 +287,36 @@ def _extraction_identity_from_vary(
     if not isinstance(raw_identity, dict):
         raise ValueError("typed extraction cache identity must be an object")
     return ExtractionCacheIdentityV3.from_canonical_form(raw_identity)
+
+
+# Only the completion signal is shared. Each caller reads and validates the
+# cache under its own TTL, plan, credential scope and execution ID.
+_pending: dict[tuple[Path, tuple[str, ...]], threading.Event] = {}
+_pending_lock = threading.Lock()
+
+
+@contextmanager
+def coordinated_search(path: Path, candidates: tuple[str, ...], budget_ms: int | None):
+    """Wait for one in-process cache fill, reserving time for an independent miss."""
+    key = (path, candidates)
+    with _pending_lock:
+        event = _pending.get(key)
+        leader = event is None
+        if leader:
+            event = _pending[key] = threading.Event()
+    if leader:
+        try:
+            yield 0
+        finally:
+            with _pending_lock:
+                del _pending[key]
+                event.set()
+    else:
+        # A failed, empty or slow fill must never strand another caller.
+        timeout = min(10.0, budget_ms / 2000) if budget_ms else 10.0
+        started = time.monotonic()
+        event.wait(timeout)
+        yield int((time.monotonic() - started) * 1000)
 
 
 class ResponseCacheV3:

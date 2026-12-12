@@ -12,13 +12,14 @@ import os
 import time
 import unicodedata
 import uuid
+from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional, Tuple, Union
 
 from . import cache as legacy_cache
 from .budget_preflight_v3 import PreflightDecision, run_budget_preflight
-from .cache_v3 import ResponseCacheV3, response_payload_from_cache_material
+from .cache_v3 import ResponseCacheV3, coordinated_search, response_payload_from_cache_material
 from .contract_v3 import (
     Capability,
     DegradedReason,
@@ -397,6 +398,21 @@ def execute_v3_request(
                 request, plan, preflight, response_cache, v3_config
             )
         request, plan = _apply_budget_preflight(request, plan, preflight)
+    with ExitStack() as stack:
+        return _execute_planned(request, adapter, plan, runtime_config, response_cache, preflight, stack)
+
+
+def _execute_planned(
+    request: RequestV3,
+    adapter: CapabilityAdapter,
+    plan: ProviderPlan,
+    runtime_config: Dict[str, Any],
+    response_cache: ResponseCacheV3,
+    preflight: PreflightDecision,
+    stack: ExitStack,
+) -> ExecutedV3:
+    v3_config = runtime_config.get("v3") or {}
+    policy_mode = plan.mode
     cache_mode = str(request.cache.get("mode") or "prefer")
     cache_allowed = True
     if cache_mode != "bypass" and adapter.cache_eligible is not None:
@@ -418,6 +434,22 @@ def execute_v3_request(
         raise ValueError("cache vary material must be an object")
     if cache_enabled:
         ttl_seconds = _request_cache_ttl(request, plan)
+        if (
+            request.capability is Capability.SEARCH and cache_mode == "prefer"
+            and ttl_seconds > 0 and plan.candidate_order
+            and request.options.get("mode", "normal") == "normal"
+        ):
+            budget_ms = request.budget.get("max_wall_time_ms")
+            if type(budget_ms) is not int or budget_ms <= 0:
+                budget_ms = None
+            waited = stack.enter_context(coordinated_search(
+                response_cache.path_for(cache_request, vary=cache_vary),
+                plan.candidate_order, budget_ms,
+            ))
+            if waited and budget_ms:
+                request = replace(request, budget={
+                    **request.budget, "max_wall_time_ms": max(1, budget_ms - waited),
+                })
         lookup = response_cache.get(
             cache_request,
             ttl_seconds=ttl_seconds,

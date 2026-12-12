@@ -103,8 +103,11 @@ Use it for current information, source discovery, or opt-in multi-provider resea
 
 ```python
 web_search_plus(query="Hermes Agent latest release")
+web_search_plus(query="Python asyncio TaskGroup official documentation", count=3, detail="links")
 web_search_plus(query="compare recent open-source agent frameworks", mode="research", quality_report=True)
 ```
+
+On the development branch, `detail="links"` keeps titles, URLs, available dates and the search header. It omits snippets and page excerpts. Omit `detail` for the usual output. Both views can use the same cached search. Research mode still performs its usual work even when excerpts are hidden.
 
 ### `web_extract_plus`
 

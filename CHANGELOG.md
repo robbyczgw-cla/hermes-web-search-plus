@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Pass `detail="links"` to search for titles and URLs without snippets or page excerpts. This changes presentation only.
+- Concurrent identical searches in one process can reuse a single cache fill. Filtering, locale and provider endpoint changes now separate cache entries.
+- Documentation searches prefer project documentation over a project's blog or a similarly named domain. This also applies when you choose the search provider.
+- Short search deadlines leave time for a fallback when the default delay would consume the budget. A second provider may incur a charge. Explicit hedge delays and provider budgets still apply.
+- Reduced local CPU time for result processing and cache hits. Provider and network latency still dominate most uncached live searches.
+
 ## [v5.2.0] — 2026-12-10
 
 ### Added

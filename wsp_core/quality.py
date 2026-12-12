@@ -55,8 +55,8 @@ def deduplicate_results_across_providers(results_by_provider: List[Tuple[str, Di
 
 def _result_domain(url: str) -> str:
     try:
-        netloc = urlparse(url or "").netloc.lower()
-        return netloc[4:] if netloc.startswith("www.") else netloc
+        host = (urlparse(url or "").hostname or "").rstrip(".")
+        return host.removeprefix("www.")
     except Exception:
         return ""
 
@@ -224,6 +224,7 @@ _GENERIC_HOST_LABELS = frozenset({
     "www", "docs", "doc", "developer", "developers", "dev", "api", "help", "support", "wiki",
     "blog", "news", "learn", "security", "com", "org", "net", "io", "dev", "gov", "edu",
     "co", "uk", "de", "app", "cloud", "github", "medium", "reddit", "youtube", "stackoverflow",
+    "official", "documentation", "manual", "tutorial", "example", "guide", "reference",
 })
 
 
@@ -259,7 +260,7 @@ def _is_named_vendor_domain(url: str, query_terms: set) -> bool:
     Only the label left of the public suffix counts (``fastapi`` in
     fastapi.tiangolo.com is a subdomain of tiangolo and does not; neither does
     ``injection`` in injection.readthedocs.io). ``typescriptlang.org`` matches
-    "typescript" because the label starts with the query word.
+    "typescript" via the conventional language suffix.
     """
     return _matches_vendor(_result_domain(url), query_terms)
 
@@ -273,7 +274,20 @@ def _matches_vendor(domain: str, query_terms: set) -> bool:
     core = labels[-3] if len(labels) >= 3 and labels[-2] in {"co", "com", "gov", "org"} else labels[-2]
     if core in _GENERIC_HOST_LABELS:
         return False
-    return any(core == term or (len(term) >= 4 and core.startswith(term)) for term in query_terms)
+    # An arbitrary prefix also matches python-tutorials.com for "python".
+    return core in query_terms or (
+        core.endswith("lang") and len(core) >= 8 and core[:-4].removesuffix("-") in query_terms
+    )
+
+
+def _named_docs(url: str, domain: str, terms: set) -> bool:
+    """Prefer a project's documentation over its blog, forum or home page."""
+    if not _matches_vendor(domain, terms):
+        return False
+    if domain.startswith(("docs.", "doc.", "developer.", "developers.", "api.")):
+        return True
+    return any(part in {"doc", "docs", "documentation", "reference", "manual"}
+               for part in urlparse(url).path.lower().split("/")[:4])
 
 
 def rerank_results_for_intent(
@@ -300,12 +314,23 @@ def rerank_results_for_intent(
                 rest = [item for item in rest if item not in refill] + social
         if routing_class in _VENDOR_PROMOTE_CLASSES:
             terms = _query_terms(query)
-            if not any(_is_named_vendor_domain(item.get("url", ""), terms) for item in head):
+
+            def named_docs(item):
+                url = item.get("url", "")
+                return _named_docs(url, _result_domain(url), terms)
+
+            vendor = None
+            if routing_class == "docs" and not any(map(named_docs, head)):
+                vendor = next(filter(named_docs, rest), None)
+            if vendor is None and not any(_is_named_vendor_domain(item.get("url", ""), terms) for item in head):
                 vendor = next((item for item in rest if _is_named_vendor_domain(item.get("url", ""), terms)), None)
-                if vendor is not None:
-                    rest = [head[-1]] + [item for item in rest if item is not vendor]
-                    head = head[:-1] + [vendor]
+            if vendor is not None:
+                rest = [head[-1]] + [item for item in rest if item is not vendor]
+                head = head[:-1] + [vendor]
         head, meta = rerank_results_for_intent(query, routing_class, head)
+        if head != results[:window]:
+            meta.update(reranked=True, top_domain_before=_result_domain(results[0].get("url", "")),
+                        top_domain_after=_result_domain(head[0].get("url", "")))
         return head + [item.copy() for item in rest], meta
     rules = CANONICAL_DOMAIN_RULES.get(routing_class, {})
     if not results or not rules:
@@ -325,6 +350,8 @@ def rerank_results_for_intent(
             # outranks generic hosts such as github.com or readthedocs.io:
             # "nginx proxy_pass" -> nginx.org, "Ivanti CVE" -> ivanti.com.
             score += 12.0
+            if routing_class == "docs" and _named_docs(url, domain, query_terms):
+                score += 3.0
         elif any(_url_matches_rule(url, domain, rule) for rule in rules.get("boost", [])):
             score += 10.0
         if any(_url_matches_rule(url, domain, rule) for rule in rules.get("demote", [])):

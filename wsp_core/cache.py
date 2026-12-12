@@ -145,8 +145,14 @@ def search_credential_context(providers, config: Optional[Dict[str, Any]] = None
                 raise
             # Invalid/blocked endpoints are not a configured credential.
             credential = None
+        provider_cfg = config.get(provider) or {}
         material = json.dumps({
             "credential": credential or None,
+            "search_settings": {k: provider_cfg[k] for k in (
+                "api_url", "base_url", "base_path", "search_url", "instance_url",
+                "endpoint", "url", "safesearch", "engines", "sources", "topic", "depth",
+                "page", "country", "language", "gl", "hl",
+            ) if k in provider_cfg},
             "public": keyless_public_allowed(provider, config),
         }, sort_keys=True)
         identities[provider] = store.fingerprint_credential(material)

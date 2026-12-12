@@ -1426,6 +1426,13 @@ def _execute_search_request_core(args, config: Dict[str, Any]) -> Tuple[Dict[str
         )
         routing_class = ranking_routing.get("analysis_summary", {}).get("routing_class", "general")
         if not cache_hit and isinstance(result.get("results"), list):
+            if not ranking_routing.get("analysis_summary") and args.query:
+                # Pinning the provider should not disable documentation ranking.
+                from .intents import classify_intent
+
+                if classify_intent(args.query).intent == "docs":
+                    routing_class = "docs"
+                    ranking_routing = {**ranking_routing, "analysis_summary": {"routing_class": "docs"}}
             reranked, rerank_metadata = rerank_results_for_intent(
                 args.query or "", routing_class, result.get("results", []),
                 window=getattr(args, "_v3_requested_results", None),
@@ -1963,6 +1970,11 @@ def _execute_search_v3(
     def hedge_delay(provider: str) -> float:
         usual = latency_quantile(provider, 0.75) or 0.0
         delay = max(hedge_floor, usual)
+        # With a short caller deadline the default floor could exhaust the
+        # whole request before a fallback gets a chance. Respect explicit floors.
+        if deadline is not None and "hedge_min_delay_seconds" not in v3_config:
+            remaining = deadline - time.monotonic()
+            delay = min(delay, max(0.1, remaining / 2))
         return min(delay, attempt_timeout) if attempt_timeout else delay
 
     race = _race_providers(engine, candidates, contexts, operation_for, hedge_delay, deadline)
@@ -2216,6 +2228,12 @@ def _search_cache_vary(
     locale = (config.get("defaults") or {}).get("locale") or {}
     vary: Dict[str, Any] = {"language": AUTO_LANGUAGE} if is_auto_language(locale.get("language")) else {}
     vary["credential_scope"] = search_credential_context(plan.candidate_order, config)
+    # A cached result has already been filtered, ranked and localized.
+    quality = config.get("quality") or {}
+    vary["quality"] = {key: quality[key] for key in (
+        "filter_spam", "allowed_domains", "blocked_domains", "max_results_per_domain",
+    ) if key in quality}
+    vary["locale"] = {k: locale[k] for k in ("country", "language") if k in locale}
     vary["result_url_policy"] = CACHE_POLICY
     vary["resolve_redirects"] = (config.get("serper") or {}).get("resolve_redirects", False) is True
     if "serpbase" in plan.candidate_order:
