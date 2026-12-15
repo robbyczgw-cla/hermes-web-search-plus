@@ -2619,6 +2619,10 @@ def _format_extract_results(data: dict) -> str:
         lines = [f"Extract error: {data['error']}"]
     else:
         lines = [_UNTRUSTED_WEB_DATA_NOTICE, f"[Provider: {provider}]"]
+        routing = data.get("routing") or {}
+        requested = routing.get("requested_provider")
+        if routing.get("fallback_used") and requested and requested not in ("auto", provider):
+            lines.append(f"[Fallback: requested {_header_token(requested)}, used {_header_token(provider)}]")
         applied_formats = {r.get("format_applied") for r in data.get("results", []) if r.get("format_applied")}
         if applied_formats:
             lines.append(f"[Format: {', '.join(sorted(applied_formats))} (the provider returns only this format)]")

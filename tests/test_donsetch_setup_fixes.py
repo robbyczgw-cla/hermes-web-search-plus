@@ -35,12 +35,16 @@ _FAKE = textwrap.dedent(
             out = {{"jsonrpc": "2.0", "id": m["id"], "result": {{"capabilities": {{"tools": {{}}}}}}}}
         elif {hang}:
             time.sleep(600)
+        elif m["method"] == "tools/list":
+            fetch = dict(name="web_fetch", inputSchema=dict(properties=dict(url=dict(type="string"))))
+            out = dict(jsonrpc="2.0", id=m["id"], result=dict(tools=[fetch]))
         elif m["params"]["name"] == "web_search":
             res = [{{"rank": 1, "url": "https://a.example/1", "title": "One", "snippet": "first"}}]
             out = {{"jsonrpc": "2.0", "id": m["id"], "result": {{
                 "structuredContent": {{"results": res, "engines": [], "intent": "web"}},
                 "content": [{{"type": "text", "text": "ok"}}]}}}}
         else:
+            assert set(m["params"]["arguments"]) == {{"url"}}
             u = m["params"]["arguments"].get("url", "")
             out = {{"jsonrpc": "2.0", "id": m["id"], "result": {{
                 "structuredContent": {{"url": u, "content_ok": True, "status": 200}},
@@ -149,6 +153,8 @@ def test_search_with_time_range_runs_and_reports_not_applied(tools, tmp_path, mo
 
 def test_extract_html_format_returns_markdown_and_says_so(tools, tmp_path, monkeypatch):
     text = _extract(tools, _fake_binary(tmp_path), monkeypatch, format="html")
+    assert "[Provider: donsetch]" in text
+    assert "[Fallback:" not in text
     assert "page body for https://a.example/x" in text
     assert "[Format: markdown" in text
 

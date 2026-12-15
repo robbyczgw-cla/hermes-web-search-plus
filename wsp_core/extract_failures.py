@@ -29,7 +29,8 @@ SITE_ERROR = "site_error"
 # in time, or it cannot start and needs setup. Not final: another provider may read the page.
 PROVIDER_TIMEOUT = "provider_timeout"
 PROVIDER_SETUP = "provider_setup"
-PROVIDER_REASONS = frozenset({PROVIDER_TIMEOUT, PROVIDER_SETUP})
+PROVIDER_INVALID_ARGUMENTS = "provider_invalid_arguments"
+PROVIDER_REASONS = frozenset({PROVIDER_TIMEOUT, PROVIDER_SETUP, PROVIDER_INVALID_ARGUMENTS})
 
 # A provider cannot read a page that the site says does not exist.
 FINAL_REASONS = frozenset({NOT_FOUND, GONE})

@@ -56,11 +56,17 @@ web_extract_plus(
 )
 ```
 
-The adapter supports source search and Markdown extraction. It forwards
-browser escalation requests through DonSeTch's tier selection, but WSP does not
-claim that every anti-bot or JavaScript path succeeds on every host. Raw HTML
-and non-Markdown output are not provided by this adapter; use another WSP
-extract provider when those are required.
+The adapter supports source search and Markdown extraction. Each extraction
+session reads the `web_fetch` schema from `tools/list` once for the whole batch.
+DonSeTch 4.x can accept `media` and `tier`. On 5.7.13–5.7.15, the adapter omits
+both and maps `tier` values `auto`, `1` and `2` to `tier2` values `auto`, `off`
+and `force`. The `render_js` option requests `force`. Asking for images does
+not enable OCR. Raw HTML and non-Markdown output require another provider.
+
+If you explicitly choose DonSeTch and it rejects the arguments with
+`fetch.invalid`, the affected URL stops there. A missing `web_fetch` schema
+reports `donsetch_fetch_contract_failed`. Other failures, such as a timeout,
+can still trigger fallback to another configured provider.
 
 To deliberately allow DonSeTch in automatic routing after measuring it locally:
 
