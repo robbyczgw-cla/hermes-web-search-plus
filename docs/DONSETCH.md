@@ -1,8 +1,10 @@
 # DonSeTch local provider
 
 Web Search Plus can use [DonSeTch](https://github.com/dondai44423/donsetch)
-4.10.3 (and 4.7.0 and newer) as a separately installed local provider for source-only Search and
-Extract. DonSeTch is an independent AGPL-3.0-only project. Web Search Plus
+as a separately installed provider for web search and Markdown extraction.
+We verified extraction on Linux x64 with 4.10.5, 5.7.13, 5.7.14 and 5.7.15.
+The install example uses 4.10.3, the reference version for the full adapter.
+DonSeTch is an independent AGPL-3.0-only project. Web Search Plus
 does not bundle, copy, or redistribute its binary.
 
 The WSP adapter starts the configured DonSeTch executable as a local stdio MCP

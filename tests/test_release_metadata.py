@@ -7,7 +7,7 @@ from pathlib import Path
 
 from plugin_loader import load_plugin
 ROOT = Path(__file__).resolve().parents[1]
-EXPECTED_VERSION = "6.0.0"
+EXPECTED_VERSION = "6.0.1"
 
 
 def _load_plugin_module():

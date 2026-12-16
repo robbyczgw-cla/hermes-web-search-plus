@@ -12,7 +12,7 @@
 
 [Setup](#quick-start) · [Tool examples](#the-two-tools) · [Native Hermes backend](docs/NATIVE_BACKEND.md) · [MCP for other apps](https://github.com/robbyczgw-cla/web-search-plus-mcp)
 
-Current release: **v6.0.0**. [Release notes](docs/RELEASE_NOTES_V600.md) · [Changelog](CHANGELOG.md)
+Current release: **v6.0.1**. [Release notes](docs/RELEASE_NOTES_V601.md) · [Changelog](CHANGELOG.md)
 
 ## Quick Start
 
@@ -81,7 +81,7 @@ The adapter calls only TinyFish's fixed source-search endpoint and returns ranke
 
 ### Local DonSeTch provider
 
-[DonSeTch](https://github.com/dondai44423/donsetch) is an independent AGPL-3.0-only local MCP program for source search, fetching, crawling, and PDF-oriented retrieval. WSP 4.0 connects to a separately installed DonSeTch executable through stdio; it does not bundle or redistribute DonSeTch. DonSeTch is explicit-only by default, so installing it does not change automatic routing or fallback.
+[DonSeTch](https://github.com/dondai44423/donsetch) is an independent AGPL-3.0-only local MCP program for source search, fetching, crawling, and PDF-oriented retrieval. Web Search Plus connects to a separately installed DonSeTch executable through stdio; it does not bundle or redistribute DonSeTch. DonSeTch is explicit-only by default, so installing it does not change automatic routing or fallback.
 
 Set `DONSETCH_BIN` to the absolute executable path and see the [DonSeTch provider guide](docs/DONSETCH.md) for installation, migration, security boundaries, verification, and limitations.
 
@@ -181,6 +181,8 @@ MIT — see [LICENSE](LICENSE).
 <summary>Release highlights and upgrade notes</summary>
 
 ### What's new in 6.0
+
+- **6.0.1** restores DonSeTch 5.x extraction. If an extraction falls back after you choose a provider, the result names both providers. [Hotfix notes](docs/RELEASE_NOTES_V601.md)
 
 - Request `detail="links"` to collect citations without snippets. Normal searches can reuse a concurrent cache fill. Documentation searches give more weight to the named project's reference pages. [Upgrade from 5.2.0](docs/RELEASE_NOTES_V600.md#upgrading-from-520)
 
