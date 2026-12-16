@@ -556,12 +556,18 @@ def _execute_extract_v3(
     # Error items of an attempt where every URL failed, keyed by provider.
     all_failed_items: Dict[str, list] = {}
 
+    # A rejected tool argument is a caller/adapter error. For an explicit
+    # provider, report it instead of forwarding that URL to another service.
+    final_reasons = extract_failures.FINAL_REASONS
+    if requested_provider != "auto":
+        final_reasons = final_reasons | {extract_failures.PROVIDER_INVALID_ARGUMENTS}
+
     def open_positions() -> List[int]:
         return [
             position
             for position, item in enumerate(best)
             if served_by[position] is None
-            and (item or {}).get("error_reason") not in extract_failures.FINAL_REASONS
+            and (item or {}).get("error_reason") not in final_reasons
         ]
 
     def note_failure(position: int, item: Dict[str, Any]) -> None:
@@ -1009,6 +1015,14 @@ def _extract_cache_vary(
     candidate_basis = (
         [requested_provider] if requested_provider != "auto" else list(resolve_extract_provider_priority(config))
     )
+    endpoints = {
+        provider: _extract_provider_endpoint_config(provider, config)
+        for provider in candidate_basis
+    }
+    if requested_provider == "donsetch":
+        # A previous adapter may have cached another provider's page after
+        # sending obsolete arguments. Do not replay it for an explicit fetch.
+        endpoints["donsetch"]["fetch_schema"] = "tools/list"
     identity = ExtractionCacheIdentityV3(
         requested_urls=tuple(request.input["urls"]),
         attempt_budget={
@@ -1049,10 +1063,7 @@ def _extract_cache_vary(
             "allow_fallback": bool(request.routing.get("allow_fallback", True)),
             "candidate_basis": candidate_basis,
         },
-        provider_endpoint_config={
-            provider: _extract_provider_endpoint_config(provider, config)
-            for provider in candidate_basis
-        },
+        provider_endpoint_config=endpoints,
         url_policy={
             "allow_private_urls": _extract_allows_private_urls(config),
         },

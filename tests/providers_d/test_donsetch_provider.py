@@ -366,6 +366,18 @@ while True:
             time.sleep(30)
     elif method == "notifications/initialized":
         continue
+    elif method == "tools/list":
+        bump(state / "list_count")
+        if mode == "missing":
+            reply(message, {"result": {"tools": [{"name": "web_search"}]}})
+            continue
+        fields = {"url": {}, "max_chars": {}}
+        if mode == "v5":
+            fields.update(image_text={}, tier2={"enum": ["auto", "force", "off"]})
+        elif mode != "minimal":
+            fields.update(media={}, tier={})
+        tool = {"name": "web_fetch", "inputSchema": {"properties": fields}}
+        reply(message, {"result": {"tools": [tool]}})
     elif method == "tools/call":
         bump(call_path)
         if mode == "tool-error":
@@ -375,6 +387,15 @@ while True:
             print("[[[", flush=True)
             continue
         args = message.get("params", {}).get("arguments", {})
+        if message["params"]["name"] == "web_fetch":
+            with (state / "arguments").open("a") as out:
+                print(json.dumps(args), file=out)
+            if mode == "invalid" or (mode == "v5" and ("media" in args or "tier" in args)):
+                reply(message, {"result": {
+                    "structuredContent": {"code": "fetch.invalid", "errorKind": "permanent", "ok": False},
+                    "content": [{"type": "text", "text": "fetch: media was removed"}],
+                }})
+                continue
         url = args.get("url") or "https://example.org/search"
         reply(message, fetch_ok(url) if message["params"]["name"] == "web_fetch" else {
             "result": {
@@ -413,9 +434,18 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def test_multi_url_extract_reuses_one_initialized_mcp_session(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("mode", "tier", "images", "render_js", "expected"), [
+    ("ok", "auto", True, False, {"media": True, "tier": "auto"}),
+    ("v5", "auto", False, False, {"tier2": "auto"}),
+    ("v5", "1", False, False, {"tier2": "off"}),
+    ("v5", "auto", True, True, {"tier2": "force"}),
+    ("minimal", "auto", False, False, {}),
+])
+def test_multi_url_extract_reuses_one_initialized_mcp_session(
+    tmp_path, monkeypatch, mode, tier, images, render_js, expected,
+):
     spec, _module = _provider()
-    binary, state, env = _write_fake(tmp_path)
+    binary, state, env = _write_fake(tmp_path, mode)
     monkeypatch.setenv("DONSETCH_FAKE_MODE", env["DONSETCH_FAKE_MODE"])
     monkeypatch.setenv("DONSETCH_FAKE_STATE", env["DONSETCH_FAKE_STATE"])
     result = spec.execute_extract(
@@ -424,12 +454,19 @@ def test_multi_url_extract_reuses_one_initialized_mcp_session(tmp_path, monkeypa
         ["https://example.org/a", "https://example.org/b", "https://example.org/c"],
         str(binary),
         "markdown",
+        images,
         False,
-        False,
-        False,
-        {"donsetch": {"timeout": 5}},
+        render_js,
+        {"donsetch": {"timeout": 5, "tier": tier, "max_content_chars": 4096}},
         False,
     )
+    assert [row.get("content") for row in result["results"]] == [
+        f"body:https://example.org/{part}" for part in "abc"
+    ]
+    assert [json.loads(line) for line in (state / "arguments").read_text().splitlines()] == [
+        {"url": f"https://example.org/{part}", "max_chars": 4096, **expected} for part in "abc"
+    ]
+    assert (state / "list_count").read_text() == "1"
     assert (state / "initialize_count").read_text(encoding="utf-8") == "1"
     assert (state / "call_count").read_text(encoding="utf-8") == "3"
     assert [item["url"] for item in result["results"]] == [
@@ -439,6 +476,41 @@ def test_multi_url_extract_reuses_one_initialized_mcp_session(tmp_path, monkeypa
     ]
     pid = int((state / "pid").read_text(encoding="utf-8"))
     assert _alive(pid) is False
+
+
+@pytest.mark.parametrize(("mode", "requested", "error", "calls"), [
+    ("invalid", "donsetch", "fetch.invalid", 1),
+    ("missing", "donsetch", "donsetch_fetch_contract_failed", 0),
+    ("invalid", "auto", None, 1),
+])
+def test_invalid_fetch_only_uses_fallback_in_auto_mode(tmp_path, monkeypatch, mode, requested, error, calls):
+    from unittest.mock import Mock
+
+    from wsp_core import extract, providers
+
+    binary, state, env = _write_fake(tmp_path, mode)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("DONSETCH_BIN", str(binary))
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    url = "https://example.org/page"
+    fallback = Mock(return_value={"provider": "tavily", "results": [{"url": url, "content": "other"}]})
+    monkeypatch.setattr(providers, "extract_tavily", fallback)
+    config = {"auto_routing": {
+        "extract_provider_priority": ["donsetch", "tavily"],
+        "auto_allow": {"donsetch": True},
+    }}
+    result = extract.extract_plus([url], provider=requested, config=config)
+    if requested == "auto":
+        fallback.assert_called_once()
+        assert result["provider"] == "tavily"
+    else:
+        fallback.assert_not_called()
+        assert error in result["error"]
+        assert result["provider"] == "donsetch"
+    assert (state / "list_count").read_text() == "1"
+    count = state / "call_count"
+    assert (int(count.read_text()) if count.exists() else 0) == calls
 
 
 def test_session_closes_after_successful_search(tmp_path, monkeypatch):
@@ -455,6 +527,7 @@ def test_session_closes_after_successful_search(tmp_path, monkeypatch):
         {},
     )
     assert result["provider"] == "donsetch"
+    assert not (state / "list_count").exists()
     assert (state / "initialize_count").read_text(encoding="utf-8") == "1"
     assert (state / "call_count").read_text(encoding="utf-8") == "1"
     pid = int((state / "pid").read_text(encoding="utf-8"))

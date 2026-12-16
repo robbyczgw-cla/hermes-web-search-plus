@@ -1,11 +1,11 @@
 """
-web-search-plus — Hermes Plugin v6.0.0
+web-search-plus — Hermes Plugin v6.0.1
 Multi-provider web search, URL extraction, quality reports, and opt-in research mode.
 Ported from robbyczgw-cla/web-search-plus-plugin (OpenClaw) to Hermes Plugin API.
 """
 from __future__ import annotations
 
-__version__ = "6.0.0"
+__version__ = "6.0.1"
 
 import argparse
 import importlib
@@ -2619,6 +2619,10 @@ def _format_extract_results(data: dict) -> str:
         lines = [f"Extract error: {data['error']}"]
     else:
         lines = [_UNTRUSTED_WEB_DATA_NOTICE, f"[Provider: {provider}]"]
+        routing = data.get("routing") or {}
+        requested = routing.get("requested_provider")
+        if routing.get("fallback_used") and requested and requested not in ("auto", provider):
+            lines.append(f"[Fallback: requested {_header_token(requested)}, used {_header_token(provider)}]")
         applied_formats = {r.get("format_applied") for r in data.get("results", []) if r.get("format_applied")}
         if applied_formats:
             lines.append(f"[Format: {', '.join(sorted(applied_formats))} (the provider returns only this format)]")

@@ -40,4 +40,7 @@ def test_stray_first_provider_does_not_own_fallback_payload(monkeypatch, first_c
     expected = {"tavily", "linkup"} if first_contributes else {"linkup"}
     assert {item["provider"] for item in execution.response.observations} == expected
     plugin = load_plugin("wsp_provenance_test")
-    assert "[Provider: linkup]" in plugin._format_extract_results(payload)
+    for result in (payload, cached):
+        text = plugin._format_extract_results(result)
+        assert "[Provider: linkup]" in text
+        assert "[Fallback: requested tavily, used linkup]" in text

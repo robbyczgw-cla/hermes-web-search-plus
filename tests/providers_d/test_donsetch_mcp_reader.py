@@ -26,10 +26,13 @@ for line in sys.stdin:
         continue
     if message.get("id") is None:
         continue
+    result = {"content": [], "structuredContent": {"ok": True}}
+    if message["method"] == "tools/list":
+        result = {"tools": [{"name": "web_fetch", "inputSchema": {"properties": {"url": {}}}}]}
     print(json.dumps({
         "jsonrpc": "2.0",
         "id": message["id"],
-        "result": {"content": [], "structuredContent": {"ok": True}},
+        "result": result,
     }), flush=True)
 """
 

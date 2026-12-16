@@ -519,6 +519,10 @@ def _whitelist_search_debug(meta: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+class _InvalidFetchSchema(RuntimeError):
+    """The server does not advertise a usable web_fetch input schema."""
+
+
 class DonsetchSession:
     """One initialized DonSeTch stdio MCP process for one WSP request."""
 
@@ -530,6 +534,7 @@ class DonsetchSession:
         self._deadline = 0.0
         self._stdout_lines: queue.Queue[str] = queue.Queue()
         self._closed = False
+        self._fetch_schema: dict[str, Any] | None = None
 
     def __enter__(self) -> DonsetchSession:
         try:
@@ -607,7 +612,46 @@ class DonsetchSession:
             raise RuntimeError("donsetch_mcp_contract_failed")
         return result
 
+    def _fetch_properties(self) -> dict[str, Any]:
+        """Discover the running binary's web_fetch options once per batch."""
+        params = {}
+        cursors = set()
+        while True:
+            page = self._rpc("tools/list", params)
+            tools = page.get("tools")
+            if not isinstance(tools, list):
+                break
+            for tool in tools:
+                if isinstance(tool, dict) and tool.get("name") == "web_fetch":
+                    schema = tool.get("inputSchema")
+                    fields = schema.get("properties") if isinstance(schema, dict) else None
+                    if isinstance(fields, dict) and "url" in fields:
+                        return fields
+                    raise _InvalidFetchSchema
+            cursor = page.get("nextCursor")
+            if not isinstance(cursor, str) or not cursor or cursor in cursors:
+                break
+            cursors.add(cursor)
+            params = {"cursor": cursor}
+        raise _InvalidFetchSchema
+
+    def _fetch_arguments(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        if self._fetch_schema is None:
+            self._fetch_schema = self._fetch_properties()
+        fields = self._fetch_schema
+        # 5.x rejects even media=false. image_text requests OCR, not image URLs.
+        args = {key: value for key, value in arguments.items() if key in fields}
+        if "tier" in arguments and "tier" not in fields:
+            tier2 = fields.get("tier2")
+            mode = {"auto": "auto", "1": "off", "2": "force"}[arguments["tier"]]
+            choices = tier2.get("enum") if isinstance(tier2, dict) else None
+            if isinstance(choices, list) and mode in choices:
+                args["tier2"] = mode
+        return args
+
     def call(self, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        if tool == "web_fetch":
+            arguments = self._fetch_arguments(arguments)
         return _payload_from_tool_result(self._rpc("tools/call", {"name": tool, "arguments": arguments}))
 
     def close(self) -> None:
@@ -805,6 +849,12 @@ def _fetch_failure(structured: dict[str, Any], url: str, status: int) -> dict[st
         value = structured.get(field)
         if isinstance(value, str) and _ERROR_CODE_RE.match(value):
             failure[key] = value
+    if failure.get("donsetch_code") == "fetch.invalid":
+        failure.update(
+            provider="donsetch",
+            error_reason="provider_invalid_arguments",
+            error="DonSeTch rejected the web_fetch arguments (fetch.invalid)",
+        )
     hint = structured.get("next_action")
     if isinstance(hint, str) and hint.strip():
         hint = _HOME_RE.sub("[path]", _SECRET_RE.sub(lambda m: f"{m.group(1)}=[redacted]", " ".join(hint.split())))
@@ -847,7 +897,8 @@ def _project_fetch_item(payload: dict[str, Any], fallback_url: str) -> dict[str,
     if content_ok is None:
         content_ok = verdict == "ContentOk" and status and status < 400
     if (
-        not content_ok
+        structured.get("ok") is False
+        or not content_ok
         or verdict in {"Error", "Blocked", "Failed"}
         or status >= 400
         or not content.strip()
@@ -921,6 +972,14 @@ def execute_extract(
                         "tier": tier,
                     },
                 )
+            except _InvalidFetchSchema:
+                # No URL has been sent yet. Do not retry discovery for each page.
+                projected.extend(
+                    {**_failed_row(url, "donsetch_fetch_contract_failed"),
+                     "provider": prov, "error_reason": "provider_invalid_arguments"}
+                    for url in requested_urls[index:]
+                )
+                break
             except TimeoutError:
                 if not any(not item.get("error") for item in projected):
                     raise
