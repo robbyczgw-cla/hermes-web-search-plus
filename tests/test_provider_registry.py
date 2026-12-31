@@ -26,7 +26,7 @@ def test_provider_registry_is_the_complete_capability_source():
         "searxng",
         "keenable",
     )
-    assert registry.SEARCH_PROVIDER_IDS[-3:] == ("donsetch", "octen", "tinyfish")
+    assert registry.SEARCH_PROVIDER_IDS[-4:] == ("donsetch", "octen", "serpapi", "tinyfish")
     assert registry.EXTRACT_PROVIDER_IDS == (
         "tavily", "exa", "linkup", "parallel", "firecrawl", "you", "keenable", "serper", "donsetch"
     )
@@ -55,6 +55,7 @@ def test_provider_registry_is_the_complete_capability_source():
         "querit": False,
         "donsetch": False,
         "octen": False,
+        "serpapi": False,
         "tinyfish": False,
     }
     assert "research" in registry.PROVIDER_SPECS["tavily"].capability_labels

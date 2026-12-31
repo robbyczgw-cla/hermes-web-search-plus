@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- SerpApi source-only web search with `SERPAPI_API_KEY` and `provider="serpapi"`. Automatic routing is unchanged.
+
 ## [v6.0.1] — 2026-12-16
 
 - Fix extraction on DonSeTch 5.x by reading the running server’s `web_fetch` schema once per batch. Explicit DonSeTch requests now report invalid fetch arguments without forwarding the URL to another provider. Hermes also names the requested and serving providers after an extraction fallback.

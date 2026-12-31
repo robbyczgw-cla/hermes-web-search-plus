@@ -25,7 +25,7 @@ def test_explicit_only_hints_name_the_command_that_works():
     # 5.1.9 said "enable in config.json"; `config set-auto-allow X on` is the way.
     assert "enable in config.json" not in TEXT
     named = [p for _, text in SECRET_ROWS for p in re.findall(r"set-auto-allow (\w+) on", text)]
-    assert sorted(named) == ["octen", "querit", "serpbase", "tinyfish"]
+    assert sorted(named) == ["octen", "querit", "serpapi", "serpbase", "tinyfish"]
     for provider in named:
         assert provider in PROVIDER_SPECS and DEFAULT_AUTO_ALLOW.get(provider) is False
 
