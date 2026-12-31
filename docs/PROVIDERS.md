@@ -23,6 +23,7 @@ and the plugin provider catalog; regenerate it with `python scripts/gen_provider
 | Keenable | ✅ | ✅ | `KEENABLE_API_KEY` | yes (`KEENABLE_ALLOW_PUBLIC` opt-in) | yes (priority 12) | Keyless public tier; optional key for higher limits | https://keenable.ai |
 | DonSeTch (local MCP) | ✅ | ✅ | `DONSETCH_BIN` | — | explicit-only (`auto_allow=false`) | Free local binary; no API key | https://github.com/dondai44423/donsetch |
 | Octen via Monid | ✅ | — | `MONID_API_KEY` | — | explicit-only (`auto_allow=false`) | No free-tier claim; Monid API key and wallet balance required | https://app.monid.ai/access/api-keys |
+| SerpApi | ✅ | — | `SERPAPI_API_KEY` | — | explicit-only (`auto_allow=false`) | API key required | https://serpapi.com/manage-api-key |
 | TinyFish Search | ✅ | — | `TINYFISH_API_KEY` | — | explicit-only (`auto_allow=false`) | Search does not consume credits; API access required (30 rpm Free/PAYG) | https://agent.tinyfish.ai/api-keys |
 
 `priority N` is the provider's position in the default routing priority list.
@@ -120,6 +121,10 @@ Local DonSeTch (4.7.0 and newer) stdio MCP provider for metasearch, direct extra
 Explicit-only Octen source-result web search through Monid, with native recency and domain filtering.
 
 `MONID_API_KEY` configures `octen` for search only. Monid is the access and billing service, not a provider ID: `provider_configured("monid")` is false by design. Use `provider="octen"` with a Monid key and wallet balance; no extra setting is needed for explicit search. Automatic routing requires opting in with `auto_allow`.
+
+### SerpApi
+
+Set `SERPAPI_API_KEY` and select `provider="serpapi"` for source-only web search; freshness, news, locale, and domain filters are not supported.
 
 ### TinyFish Search
 

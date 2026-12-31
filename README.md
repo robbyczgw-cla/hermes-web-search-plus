@@ -69,6 +69,16 @@ web_search_plus(query="recent vector database research", provider="octen", fresh
 
 The adapter executes Octen's `/search` endpoint through Monid's documented HTTP API for ranked links and highlights. It supports freshness and domain filters, explicitly disables full-content retrieval, and does not call Octen's answer or Broad Search APIs. Access and billing use Monid's prepaid wallet; see Monid for current pricing and terms. Octen stays outside automatic routing and fallback unless you deliberately enable `auto_allow`.
 
+### Optional SerpApi source search
+
+Set `SERPAPI_API_KEY` from your [SerpApi account](https://serpapi.com/manage-api-key) to get Google results explicitly:
+
+```python
+web_search_plus(query="recent vector database research", provider="serpapi")
+```
+
+It returns ranked links and snippets. Freshness, news, locale, and domain filters are not supported. SerpApi stays outside automatic routing and fallback unless you opt in with `auto_allow`.
+
 ### Optional TinyFish source search
 
 Set `TINYFISH_API_KEY` from your own [TinyFish account](https://agent.tinyfish.ai/api-keys) to use its direct Search API explicitly. Web Search Plus does not provide, pool, proxy, or share TinyFish credentials.

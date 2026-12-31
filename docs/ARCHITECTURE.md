@@ -73,6 +73,7 @@ Default routing config includes:
       "serpbase": false,
       "querit": false,
       "octen": false,
+      "serpapi": false,
       "tinyfish": false,
       "donsetch": false
     },
@@ -112,6 +113,7 @@ Example:
   "serpbase": false,
   "querit": false,
   "octen": false,
+  "serpapi": false,
   "tinyfish": false,
   "donsetch": false
 }
@@ -121,7 +123,7 @@ With this config:
 
 - `provider="serpbase"` can work when `SERPBASE_API_KEY` is present.
 - `provider="donsetch"` can work when `DONSETCH_BIN` is present.
-- `provider="auto"` will not select SerpBase, Querit, Octen, TinyFish, or DonSeTch unless opted in.
+- `provider="auto"` will not select SerpBase, Querit, Octen, SerpApi, TinyFish, or DonSeTch unless opted in.
 - Brave and Parallel join automatic routing when their keys are configured.
 - fallback lists will not silently choose guarded providers.
 - `quality_report` can surface guarded providers under `auto_allow_excluded`.

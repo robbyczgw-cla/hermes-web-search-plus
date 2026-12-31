@@ -19,6 +19,7 @@ optional_env:
   - DONSETCH_BIN
   - TYPESAFE_API_KEY
   - MONID_API_KEY
+  - SERPAPI_API_KEY
   - TINYFISH_API_KEY
 provides_tools:
   - web_search_plus
@@ -79,6 +80,7 @@ config_schema:
   parallel_api_key: {type: secret, env: PARALLEL_API_KEY, description: "Parallel API key"}
   keenable_api_key: {type: secret, env: KEENABLE_API_KEY, description: "Keenable API key"}
   monid_api_key: {type: secret, env: MONID_API_KEY, description: "Monid API key for Octen (explicit-only; `hermes web-search-plus config set-auto-allow octen on` adds it to automatic search)"}
+  serpapi_api_key: {type: secret, env: SERPAPI_API_KEY, description: "SerpApi API key (explicit-only; `hermes web-search-plus config set-auto-allow serpapi on` adds it to automatic search)"}
   tinyfish_api_key: {type: secret, env: TINYFISH_API_KEY, description: "TinyFish API key (explicit-only; `hermes web-search-plus config set-auto-allow tinyfish on` adds it to automatic search)"}
   typesafe_api_key: {type: secret, env: TYPESAFE_API_KEY, description: "TypeSafe key for the optional Jev overlay (off unless enabled in config.json)"}
   donsetch_bin: {type: str, label: "DonSeTch binary", description: "Path to the DonSeTch binary (a file path, not a secret). Empty leaves config.json unchanged."}
